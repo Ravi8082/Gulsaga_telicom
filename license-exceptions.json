@@ -21,5 +21,13 @@
     "devOnly": true,
     "reason": "Same optional Next.js image dependency family as the entry above, reported with an extra MIT component on the wasm build.",
     "expires": "2027-04-30"
+  },
+  {
+    "package": "@img/sharp",
+    "prefix": true,
+    "license": "LGPL-3.0-or-later",
+    "devOnly": true,
+    "reason": "Linux-only libvips binaries in the same optional sharp family. CI installs them because npm resolves optional platform packages for the runner OS; they are not imported by any page (no next/image or <img>) and are never served. Re-review if image optimisation is introduced.",
+    "expires": "2027-04-30"
   }
 ]
