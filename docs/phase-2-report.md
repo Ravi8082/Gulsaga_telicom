@@ -4,7 +4,8 @@
 Phase 3 has not been started.** Nothing in §"Not built" below is half-finished and quietly working; it is
 absent or explicitly marked as a gap.
 
-Verified on 2026-10-31 on the local machine (Windows, Node 24.18.0, embedded PostgreSQL 17.10).
+Verified on 2026-10-31 on the local machine (Windows, Node 24.18.0, embedded PostgreSQL 17.10). Pushed the
+same day to the private GitHub repository, where all three CI jobs (`verify`, `images`, `audit`) are green.
 
 ```
 npm run verify        exit 0   →  typecheck + 119 tests + build + licence gate
@@ -98,8 +99,12 @@ Say these out loud before trusting them:
    the board, preview → commit a 3-row CSV, re-preview duplicates (0 importable), search, imported-lead
    timeline, archive → restore. **No desktop-width or responsive check was made, and there are no
    screenshots or visual-regression tests.** The Phase 1 desktop caveat still stands.
-3. **Docker and CI remain unrun.** No Docker installation here and this folder is **not a git repository**,
-   so neither Dockerfiles nor `.github/workflows/ci.yml` has executed.
+3. **CI and Docker were exercised for the first time on 2026-10-31, after the push to GitHub.** The first
+   runs found and fixed three fresh-clone defects: typecheck ran before `@vaani/shared` was built; the Linux
+   sharp libvips packages report plain `LGPL-3.0-or-later`; and the web Dockerfile never built the shared
+   package. The final run makes all three jobs green — `verify` (typecheck, 119 tests, format, build, licence
+   gate), `images` (both Dockerfiles build) and `audit`. The images have still not been **started**, and
+   `docker-compose.yml` has not been run anywhere.
 4. **PostgreSQL version skew.** Local and CI run 17.10, deployment targets 16. Migrations 0009–0011 are plain
    DDL, but "green locally" is not proof on 16.
 5. **The savepoint failure path has no failure-injection test.** The invalid-row case is counted during
@@ -169,8 +174,8 @@ only covers webhooks (no UI).
 
 ## 7. Open items I recommend before Phase 3
 
-1. `git init` and push; CI and the licence gate still have no remote effect. Confirm `.env` and `var/` are not
-   staged.
+1. ~~`git init` and push~~ — done 2026-10-31: private repo, `main`, CI green. Keep checking that `.env` and
+   `var/` stay untracked.
 2. Pin PostgreSQL to one version for local, CI and deployment.
 3. Force `COOKIE_SECURE=true` in production and add a CSP (report-only first).
 4. Move throttling and webhook delivery to Redis/BullMQ before more than one API replica; today delivery is

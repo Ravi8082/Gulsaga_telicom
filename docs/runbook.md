@@ -148,14 +148,16 @@ that password or delete the row as above.
   the deployment target are PostgreSQL **16**. Nothing in Phase 1 or Phase 2 uses a version-specific
   feature (migrations 0009–0011 are plain DDL), but do not conclude "it works on 16" from a green local run.
   Pin one version before the first real deployment.
-- **Docker is not installed here**, so `apps/api/Dockerfile`, `apps/web/Dockerfile` and
-  `docker-compose.yml` have never been built or run. Treat them as untested drafts.
+- **Docker is not installed on this machine**, but CI has built both images (`images` job) on
+  `ubuntu-latest`. They have still never been **started**, and `docker-compose.yml` has not been run anywhere.
+  Treat runtime behaviour as untested even though the builds succeed.
 - The web Dockerfile deliberately keeps `node_modules` and `.next` because `next.config.ts` does not set
   `output: 'standalone'`. Setting it would make the image much smaller.
 - `npm run test` must be run from the repository root; running the api workspace alone still works, but the
   db suite needs the shared build.
-- This folder is **not a git repository** (`git init` was never run here). `.gitignore` is in place, so the
-  first `git init` is safe — but do verify `git status` shows no `.env` or `var/` before committing.
+- This folder **is a git repository** since 2026-10-31, with `origin` pointing at the private GitHub repo.
+  `.gitignore` keeps `.env`, `var/`, `node_modules` and build output out of history; check `git status` before
+  any `git add -A` anyway.
 
 ## 8. CI
 
@@ -164,7 +166,7 @@ that password or delete the row as above.
 1. `verify` — node 22, `npm ci`, `cp .env.example .env` **before** `npm run db:up` (the embedded cluster
    reads `DEV_DB_*` at init time), typecheck, tests, `format:check`, build, licence gate, then `db:down`
    on `if: always()`.
-2. `images` — builds both Dockerfiles (`docker build` only; the same unverified caveat applies).
+2. `images` — builds both Dockerfiles on `ubuntu-latest`. Builds are verified; running the images is not.
 3. `audit` — `npm audit --audit-level=high || true`, advisory, see `DEPENDENCIES.md`.
 
 `permissions: contents: read` is set at workflow level.
