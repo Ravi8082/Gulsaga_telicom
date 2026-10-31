@@ -16,8 +16,9 @@ noted where they differ.
   are set in `.env`. Put a TLS-terminating proxy in front of ports 3000/3001 — the containers themselves
   speak plain HTTP, and a plain-HTTP session is now a startup failure rather than a silent
   downgrade of the session cookies.
-- For the Android app: **JDK 17** and the **Android SDK** with platform 36 / build-tools 36.0.0. The Gradle
-  wrapper pins 8.13. A working emulator or handset on API 26+ is needed to run it.
+- For the Android app: **JDK 17** and the **Android SDK** with platform 36 / build-tools 35.0.0, the version
+  pinned by `buildToolsVersion` in [apps/android/app/build.gradle.kts](../apps/android/app/build.gradle.kts).
+  The Gradle wrapper pins 8.13. A working emulator or handset on API 26+ is needed to run it.
 
 ## 2. First-time setup
 
