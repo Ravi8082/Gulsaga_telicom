@@ -1,0 +1,40 @@
+{
+  "name": "vaani-crm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vaani CRM - an India-first, call-led sales CRM. Phase 1 foundation.",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:packages": "npm run build -w @vaani/shared",
+    "build": "npm run build:packages && npm run build -w @vaani/api && npm run build -w @vaani/web",
+    "dev": "npm run build:packages && concurrently -k -n api,web -c green,cyan \"npm run dev -w @vaani/api\" \"npm run dev -w @vaani/web\"",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run build:packages && npm run test -w @vaani/shared && npm run test -w @vaani/db && npm run test -w @vaani/api",
+    "db:up": "node scripts/dev-db.mjs up",
+    "db:down": "node scripts/dev-db.mjs down",
+    "db:status": "node scripts/dev-db.mjs status",
+    "db:migrate": "node packages/db/scripts/migrate.mjs",
+    "db:seed": "node packages/db/scripts/seed.mjs",
+    "db:setup": "npm run build:packages && npm run db:up && npm run db:migrate && npm run db:seed",
+    "db:reset": "node packages/db/scripts/migrate.mjs --reset && npm run db:seed",
+    "migrate": "node packages/db/scripts/migrate.mjs",
+    "seed": "node packages/db/scripts/seed.mjs",
+    "license:check": "node scripts/check-licenses.mjs",
+    "headers": "node scripts/add-headers.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify": "npm run typecheck && npm test && npm run build && npm run license:check"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.6",
+    "embedded-postgres": "17.10.0-beta.17",
+    "prettier": "^3.9.10",
+    "typescript": "5.9.3"
+  }
+}

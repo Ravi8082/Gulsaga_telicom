@@ -1,0 +1,158 @@
+// Copyright (c) 2026 Vaani CRM
+// SPDX-License-Identifier: UNLICENSED
+
+export const PERMISSIONS = {
+  ORG_VIEW: 'org.view',
+  ORG_MANAGE: 'org.manage',
+  MEMBERS_VIEW: 'members.view',
+  MEMBERS_INVITE: 'members.invite',
+  MEMBERS_MANAGE: 'members.manage',
+  ROLES_MANAGE: 'roles.manage',
+  AUDIT_VIEW: 'audit.view',
+  BILLING_VIEW: 'billing.view',
+  BILLING_MANAGE: 'billing.manage',
+  LEADS_VIEW_OWN: 'leads.view.own',
+  LEADS_VIEW_TEAM: 'leads.view.team',
+  LEADS_VIEW_ALL: 'leads.view.all',
+  LEADS_ASSIGN: 'leads.assign',
+  LEADS_EXPORT: 'leads.export',
+  QA_REVIEW: 'qa.review',
+  REPORTS_VIEW: 'reports.view',
+  INTEGRATIONS_MANAGE: 'integrations.manage',
+  API_KEYS_MANAGE: 'api_keys.manage',
+  DATA_EXPORT: 'data.export',
+  DATA_DELETE: 'data.delete',
+} as const;
+
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+/** Plain-language labels shared by the public features page and the in-app role screens. */
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  'org.view': 'View organization',
+  'org.manage': 'Manage organization',
+  'members.view': 'View members',
+  'members.invite': 'Invite members',
+  'members.manage': 'Change roles and status',
+  'roles.manage': 'Manage roles',
+  'audit.view': 'Read the audit log',
+  'billing.view': 'View plan and usage',
+  'billing.manage': 'Manage billing',
+  'leads.view.own': 'See own leads',
+  'leads.view.team': 'See team leads',
+  'leads.view.all': 'See every lead',
+  'leads.assign': 'Assign and redistribute leads',
+  'leads.export': 'Export leads',
+  'qa.review': 'Score and review calls',
+  'reports.view': 'View reports',
+  'integrations.manage': 'Manage integrations',
+  'api_keys.manage': 'Manage API keys',
+  'data.export': 'Export organization data',
+  'data.delete': 'Delete organization data',
+} as const;
+
+export const ALL_PERMISSIONS: readonly Permission[] = Object.freeze(
+  Object.values(PERMISSIONS) as Permission[],
+);
+
+export const SYSTEM_ROLES = [
+  'owner',
+  'admin',
+  'manager',
+  'team_lead',
+  'agent',
+  'qa_reviewer',
+] as const;
+
+export type SystemRole = (typeof SYSTEM_ROLES)[number];
+
+/** Roles that can be handed out through an invitation. Ownership transfer is a separate flow. */
+export const ASSIGNABLE_ROLES = ['admin', 'manager', 'team_lead', 'agent', 'qa_reviewer'] as const;
+
+export const ROLE_LABELS: Record<SystemRole, { en: string; hi: string; description: string }> = {
+  owner: {
+    en: 'Owner',
+    hi: 'मालिक',
+    description: 'Full organization control, billing, deletion and ownership transfer.',
+  },
+  admin: {
+    en: 'Admin',
+    hi: 'व्यवस्थापक',
+    description:
+      'Manages people, roles, integrations and settings. Cannot delete the organization.',
+  },
+  manager: {
+    en: 'Manager',
+    hi: 'प्रबंधक',
+    description:
+      'Sees all leads and reports, configures pipelines and distribution, coaches the team.',
+  },
+  team_lead: {
+    en: 'Team Lead',
+    hi: 'टीम लीड',
+    description:
+      'Sees their team’s leads and performance, reassigns within the team, escalates disputes.',
+  },
+  agent: {
+    en: 'Sales Agent',
+    hi: 'सेल्स एजेंट',
+    description: 'Works their own leads, calls, follow-ups, drafts and personal incentives.',
+  },
+  qa_reviewer: {
+    en: 'QA Reviewer',
+    hi: 'क्यूए समीक्षक',
+    description: 'Reviews assigned calls and disputes, applies rubrics and records decisions.',
+  },
+};
+
+const ROLE_PERMISSION_MATRIX: Record<SystemRole, readonly Permission[]> = {
+  owner: ALL_PERMISSIONS,
+  admin: [
+    PERMISSIONS.ORG_VIEW,
+    PERMISSIONS.ORG_MANAGE,
+    PERMISSIONS.MEMBERS_VIEW,
+    PERMISSIONS.MEMBERS_INVITE,
+    PERMISSIONS.MEMBERS_MANAGE,
+    PERMISSIONS.ROLES_MANAGE,
+    PERMISSIONS.AUDIT_VIEW,
+    PERMISSIONS.BILLING_VIEW,
+    PERMISSIONS.LEADS_VIEW_ALL,
+    PERMISSIONS.LEADS_ASSIGN,
+    PERMISSIONS.LEADS_EXPORT,
+    PERMISSIONS.QA_REVIEW,
+    PERMISSIONS.REPORTS_VIEW,
+    PERMISSIONS.INTEGRATIONS_MANAGE,
+    PERMISSIONS.API_KEYS_MANAGE,
+    PERMISSIONS.DATA_EXPORT,
+  ],
+  manager: [
+    PERMISSIONS.ORG_VIEW,
+    PERMISSIONS.MEMBERS_VIEW,
+    PERMISSIONS.LEADS_VIEW_ALL,
+    PERMISSIONS.LEADS_ASSIGN,
+    PERMISSIONS.QA_REVIEW,
+    PERMISSIONS.REPORTS_VIEW,
+    PERMISSIONS.DATA_EXPORT,
+  ],
+  team_lead: [
+    PERMISSIONS.ORG_VIEW,
+    PERMISSIONS.MEMBERS_VIEW,
+    PERMISSIONS.LEADS_VIEW_TEAM,
+    PERMISSIONS.LEADS_ASSIGN,
+    PERMISSIONS.REPORTS_VIEW,
+  ],
+  agent: [PERMISSIONS.ORG_VIEW, PERMISSIONS.LEADS_VIEW_OWN],
+  qa_reviewer: [PERMISSIONS.ORG_VIEW, PERMISSIONS.MEMBERS_VIEW, PERMISSIONS.QA_REVIEW],
+};
+
+export function permissionsForRole(role: SystemRole | string): readonly Permission[] {
+  if (!isSystemRole(role)) return [];
+  return ROLE_PERMISSION_MATRIX[role];
+}
+
+export function roleHasPermission(role: SystemRole | string, permission: Permission): boolean {
+  return permissionsForRole(role).includes(permission);
+}
+
+export function isSystemRole(value: string): value is SystemRole {
+  return (SYSTEM_ROLES as readonly string[]).includes(value);
+}

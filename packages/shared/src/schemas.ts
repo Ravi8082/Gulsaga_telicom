@@ -1,0 +1,436 @@
+// Copyright (c) 2026 Vaani CRM
+// SPDX-License-Identifier: UNLICENSED
+
+import { z } from 'zod';
+import {
+  BUSINESS_TYPE_KEYS,
+  LEAD_OUTCOMES,
+  LEAD_PRIORITIES,
+  LEAD_SOURCE_KEYS,
+  LEAD_STATUSES,
+  ONBOARDING_STEPS,
+  SUPPORTED_LOCALES,
+  TEAM_SIZE_KEYS,
+} from './constants';
+import { ASSIGNABLE_ROLES } from './permissions';
+import { toIndianE164 } from './phone';
+
+const COMMON_PASSWORDS = new Set([
+  'password1234',
+  'password123456',
+  'qwertyuiop12',
+  '123456789012',
+  'letmein12345',
+  'admin1234567',
+  'welcome12345',
+  'iloveyou1234',
+]);
+
+export function isValidTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(5, 'Enter a valid email address')
+  .max(254)
+  .email('Enter a valid email address');
+
+export const passwordSchema = z
+  .string()
+  .min(12, 'Use at least 12 characters')
+  .max(128, 'Use 128 characters or fewer')
+  .refine((value) => /[A-Za-z]/.test(value) && /\d/.test(value), {
+    message: 'Include at least one letter and one number',
+  })
+  .refine((value) => !COMMON_PASSWORDS.has(value.toLowerCase()), {
+    message: 'That password is too common. Choose something less predictable.',
+  });
+
+export const fullNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Enter your name')
+  .max(80)
+  .regex(/^[\p{L}\p{M} .'’-]+$/u, 'Use letters, spaces, dots, apostrophes or hyphens');
+
+export const timeZoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine(isValidTimeZone, 'Choose a valid time zone');
+
+const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)');
+
+export const workingHoursSchema = z
+  .object({
+    days: z
+      .array(z.number().int().min(0).max(6))
+      .min(1, 'Pick at least one working day')
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, 'Days must be unique'),
+    start: timeOfDaySchema,
+    end: timeOfDaySchema,
+  })
+  .refine((value) => value.start < value.end, {
+    message: 'End time must be after start time',
+    path: ['end'],
+  });
+
+export const registerSchema = z.object({
+  fullName: fullNameSchema,
+  email: emailSchema,
+  password: passwordSchema,
+  acceptTerms: z.literal(true, {
+    errorMap: () => ({ message: 'Accept the terms to create an account' }),
+  }),
+});
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(128),
+});
+
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(32).max(200),
+  password: passwordSchema,
+});
+
+export const verifyEmailSchema = z.object({
+  token: z.string().min(32).max(200),
+});
+
+export const resendVerificationSchema = z.object({ email: emailSchema });
+
+export const updateProfileSchema = z.object({
+  fullName: fullNameSchema,
+  locale: z.enum(SUPPORTED_LOCALES),
+  timezone: timeZoneSchema,
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: passwordSchema,
+});
+
+export const slugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3)
+  .max(40)
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/, 'Use lowercase letters, numbers and hyphens');
+
+export const organizationNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Enter your organization name')
+  .max(80)
+  .regex(/^[\p{L}\p{N}\p{M} .,&'’()\-]+$/u, 'Use letters, numbers and common punctuation');
+
+export const createOrganizationSchema = z.object({
+  name: organizationNameSchema,
+  slug: slugSchema.optional(),
+  businessType: z.enum(BUSINESS_TYPE_KEYS),
+  teamSize: z.enum(TEAM_SIZE_KEYS),
+  timezone: timeZoneSchema.default('Asia/Kolkata'),
+});
+
+export const updateOrganizationSchema = z.object({
+  name: organizationNameSchema.optional(),
+  businessType: z.enum(BUSINESS_TYPE_KEYS).optional(),
+  teamSize: z.enum(TEAM_SIZE_KEYS).optional(),
+  timezone: timeZoneSchema.optional(),
+  workingHours: workingHoursSchema.optional(),
+});
+
+export const pipelineStagesSchema = z
+  .array(z.string().trim().min(1).max(40))
+  .min(2, 'Add at least two stages')
+  .max(8, 'Use at most eight stages')
+  .refine(
+    (stages) => new Set(stages.map((stage) => stage.toLowerCase())).size === stages.length,
+    'Stage names must be unique',
+  );
+
+export const inviteMemberSchema = z.object({
+  email: emailSchema,
+  roleKey: z.enum(ASSIGNABLE_ROLES),
+  teamName: z.string().trim().min(1).max(60).optional(),
+});
+
+export const acceptInvitationSchema = z.object({
+  token: z.string().min(32).max(200),
+  fullName: fullNameSchema.optional(),
+  password: passwordSchema.optional(),
+});
+
+export const updateMemberRoleSchema = z.object({
+  roleKey: z.enum(ASSIGNABLE_ROLES),
+});
+
+export const updateMemberStatusSchema = z.object({
+  status: z.enum(['active', 'suspended']),
+  reason: z.string().trim().min(3).max(300).optional(),
+});
+
+export const switchOrganizationSchema = z.object({ orgId: z.string().uuid() });
+
+export const onboardingDataSchemas = {
+  verify_email: z.object({}),
+  organization: z.object({}),
+  business_profile: z.object({
+    businessType: z.enum(BUSINESS_TYPE_KEYS),
+    teamSize: z.enum(TEAM_SIZE_KEYS),
+  }),
+  invite_team: z.object({}),
+  pipeline: z.object({ stages: pipelineStagesSchema }),
+  working_hours: z.object({
+    timezone: timeZoneSchema,
+    workingHours: workingHoursSchema,
+  }),
+  lead_source: z.object({ source: z.enum(LEAD_SOURCE_KEYS) }),
+  email_integration: z.object({
+    provider: z.enum(['gmail', 'microsoft365', 'later']),
+  }),
+  import_leads: z.object({ mode: z.literal('later') }),
+  privacy_settings: z.object({
+    notifyTaskReminders: z.boolean(),
+    notifyCustomerReplies: z.boolean(),
+    notifyDailyDigest: z.boolean(),
+    quietHoursEnabled: z.boolean(),
+  }),
+} as const;
+
+const onboardingDataValues = Object.values(onboardingDataSchemas) as unknown as [
+  z.ZodTypeAny,
+  ...z.ZodTypeAny[],
+];
+void onboardingDataValues;
+
+export const onboardingUpdateSchema = z.object({
+  step: z.enum(ONBOARDING_STEPS),
+  action: z.enum(['complete', 'skip', 'save']),
+  data: z.record(z.unknown()).optional(),
+});
+
+export const demoRequestSchema = z.object({
+  fullName: fullNameSchema,
+  workEmail: emailSchema,
+  phone: z.string().trim().max(32).optional().or(z.literal('')),
+  company: z.string().trim().min(2).max(80),
+  teamSize: z.enum(TEAM_SIZE_KEYS),
+  interest: z.enum([
+    'real_estate',
+    'coaching',
+    'insurance',
+    'lending',
+    'healthcare',
+    'ecommerce',
+    'other',
+  ]),
+  message: z.string().trim().max(1000).optional().or(z.literal('')),
+  consent: z.literal(true, {
+    errorMap: () => ({ message: 'We need consent to contact you' }),
+  }),
+  website: z.string().max(0).optional(),
+});
+
+export const contactMessageSchema = z.object({
+  fullName: fullNameSchema,
+  email: emailSchema,
+  topic: z.enum(['sales', 'support', 'privacy', 'security', 'other']),
+  message: z.string().trim().min(10, 'Tell us a little more').max(2000),
+  consent: z.literal(true, {
+    errorMap: () => ({ message: 'We need consent to reply' }),
+  }),
+  website: z.string().max(0).optional(),
+});
+
+export const paginationSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const retentionUpdateSchema = z.object({
+  recordingDays: z.coerce.number().int().min(1).max(3650),
+  transcriptDays: z.coerce.number().int().min(1).max(3650),
+  messageDays: z.coerce.number().int().min(1).max(3650),
+  leadDays: z.coerce.number().int().min(30).max(3650).nullable(),
+});
+
+// ------------------------------------------------------------------ Phase 2
+const isoDateTime = z
+  .string()
+  .datetime({ offset: true, message: 'Use an ISO date and time with an offset' });
+
+export const leadNameSchema = z.string().trim().min(1, 'Enter the lead name').max(160);
+
+/** Empty strings from HTML forms become "no value" instead of a validation error. */
+function blankToUndefined(max: number) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().max(max).optional(),
+  );
+}
+
+const optionalEmail = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  emailSchema.optional(),
+);
+
+/**
+ * Accepts what a person types; the API stores the ten national digits and the
+ * +91 E.164 form, which the leads table enforces with CHECK constraints.
+ */
+export const leadPhoneSchema = z
+  .string()
+  .trim()
+  .min(10, 'Enter a 10-digit phone number')
+  .max(20)
+  .refine((value) => toIndianE164(value) !== null, 'Enter a valid Indian mobile number');
+
+export const leadSourceSchema = z.enum(LEAD_SOURCE_KEYS);
+export const leadPrioritySchema = z.enum(LEAD_PRIORITIES);
+export const leadStatusSchema = z.enum(LEAD_STATUSES);
+
+const leadFields = {
+  name: leadNameSchema,
+  phone: leadPhoneSchema,
+  email: optionalEmail,
+  company: blankToUndefined(120),
+  city: blankToUndefined(80),
+  source: leadSourceSchema,
+  sourceDetail: blankToUndefined(160),
+  priority: leadPrioritySchema,
+  ownerUserId: z.string().uuid().nullable().optional(),
+  teamId: z.string().uuid().nullable().optional(),
+  stageId: z.string().uuid().optional(),
+  valuePaise: z.number().int().min(0).max(100_000_000_000).nullable().optional(),
+  notes: blankToUndefined(2000),
+  nextFollowUpAt: isoDateTime.nullable().optional(),
+};
+
+export const createLeadSchema = z.object({
+  ...leadFields,
+  source: leadSourceSchema.default('manual'),
+  priority: leadPrioritySchema.default('normal'),
+});
+
+export const updateLeadSchema = z
+  .object({
+    ...leadFields,
+    archive: z.boolean().optional(),
+  })
+  .partial();
+
+export const leadListQuerySchema = z.object({
+  q: z.string().trim().max(80).optional(),
+  stageId: z.string().uuid().optional(),
+  ownerUserId: z.string().uuid().optional(),
+  teamId: z.string().uuid().optional(),
+  status: leadStatusSchema.optional(),
+  source: leadSourceSchema.optional(),
+  priority: leadPrioritySchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  sort: z.enum(['recent', 'created', 'follow_up', 'name']).default('recent'),
+});
+
+export const assignLeadSchema = z.object({
+  ownerUserId: z.string().uuid().nullable(),
+  teamId: z.string().uuid().nullable().optional(),
+});
+
+export const moveLeadStageSchema = z.object({ stageId: z.string().uuid() });
+
+export const leadBoardQuerySchema = z.object({
+  pipelineId: z.string().uuid().optional(),
+});
+
+export const logActivitySchema = z
+  .object({
+    kind: z.enum(['call', 'note', 'whatsapp', 'email', 'meeting']),
+    outcome: z.enum(LEAD_OUTCOMES).nullable().optional(),
+    summary: z.string().trim().min(1, 'Add a one-line summary').max(1000),
+    nextFollowUpAt: isoDateTime.nullable().optional(),
+  })
+  .refine((value) => value.kind !== 'call' || Boolean(value.outcome), {
+    message: 'Record what happened on the call',
+    path: ['outcome'],
+  });
+
+const columnRef = z.string().trim().min(1).max(80);
+
+export const csvMappingSchema = z.object({
+  name: columnRef,
+  phone: columnRef,
+  email: columnRef.optional(),
+  company: columnRef.optional(),
+  city: columnRef.optional(),
+  notes: columnRef.optional(),
+});
+
+const csvCell = z.union([z.string(), z.number(), z.null()]);
+
+export const importRowsSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  mapping: csvMappingSchema,
+  rows: z
+    .array(z.record(z.string(), csvCell))
+    .min(1, 'The file has no rows')
+    .max(2000, 'Import at most 2000 rows at a time'),
+  defaultSource: leadSourceSchema.default('csv_import'),
+  assignTo: z.string().uuid().nullable().optional(),
+});
+
+export const WEBHOOK_EVENT_TYPES = ['lead.created', 'lead.assigned', 'lead.stage_changed'] as const;
+export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
+
+export const createWebhookSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .url('Enter a valid URL')
+    .refine((value) => value.startsWith('https://'), 'Webhooks must use https'),
+  eventTypes: z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1, 'Choose at least one event'),
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
+export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
+export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;
+export type DemoRequestInput = z.infer<typeof demoRequestSchema>;
+export type ContactMessageInput = z.infer<typeof contactMessageSchema>;
+export type OnboardingUpdateInput = z.infer<typeof onboardingUpdateSchema>;
+export type PaginationInput = z.infer<typeof paginationSchema>;
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
+export type UpdateMemberRoleInput = z.infer<typeof updateMemberRoleSchema>;
+export type UpdateMemberStatusInput = z.infer<typeof updateMemberStatusSchema>;
+export type RetentionUpdateInput = z.infer<typeof retentionUpdateSchema>;
+export type CreateLeadInput = z.infer<typeof createLeadSchema>;
+export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
+export type LeadListQuery = z.infer<typeof leadListQuerySchema>;
+export type AssignLeadInput = z.infer<typeof assignLeadSchema>;
+export type MoveLeadStageInput = z.infer<typeof moveLeadStageSchema>;
+export type LeadBoardQuery = z.infer<typeof leadBoardQuerySchema>;
+export type LogActivityInput = z.infer<typeof logActivitySchema>;
+export type ImportRowsInput = z.infer<typeof importRowsSchema>;
+export type CreateWebhookInput = z.infer<typeof createWebhookSchema>;
+
+export { onboardingDataValues };

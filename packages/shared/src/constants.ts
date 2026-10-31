@@ -1,0 +1,385 @@
+// Copyright (c) 2026 Vaani CRM
+// SPDX-License-Identifier: UNLICENSED
+
+export const BUSINESS_TYPE_KEYS = [
+  'real_estate',
+  'coaching',
+  'insurance',
+  'lending',
+  'healthcare',
+  'ecommerce',
+  'other',
+] as const;
+export type BusinessType = (typeof BUSINESS_TYPE_KEYS)[number];
+
+export const BUSINESS_TYPE_LABELS: Record<BusinessType, string> = {
+  real_estate: 'Real estate',
+  coaching: 'Coaching / education',
+  insurance: 'Insurance',
+  lending: 'Lending / finance',
+  healthcare: 'Healthcare',
+  ecommerce: 'E-commerce',
+  other: 'Something else',
+};
+
+export const TEAM_SIZE_KEYS = ['1_5', '6_20', '21_50', '51_200', '200_plus'] as const;
+export type TeamSizeBand = (typeof TEAM_SIZE_KEYS)[number];
+
+export const TEAM_SIZE_LABELS: Record<TeamSizeBand, string> = {
+  '1_5': '1–5 agents',
+  '6_20': '6–20 agents',
+  '21_50': '21–50 agents',
+  '51_200': '51–200 agents',
+  '200_plus': '200+ agents',
+};
+
+export const SUPPORTED_LOCALES = ['en', 'hi'] as const;
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
+
+export const THEME_PREFERENCES = ['light', 'dark', 'system'] as const;
+export type ThemePreference = (typeof THEME_PREFERENCES)[number];
+
+export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+export const DEFAULT_PIPELINE_STAGES = [
+  'New',
+  'Contacted',
+  'Qualified',
+  'Proposal sent',
+  'Won',
+] as const;
+
+/**
+ * The pipeline every new organization starts with. `key` is stable (renaming a
+ * stage changes `name` only), `category` decides what moving a lead there means.
+ */
+export const DEFAULT_PIPELINE_STAGE_DEFS = [
+  { key: 'new', name: 'New', position: 0, category: 'open' },
+  { key: 'contacted', name: 'Contacted', position: 1, category: 'open' },
+  { key: 'qualified', name: 'Qualified', position: 2, category: 'open' },
+  { key: 'proposal', name: 'Proposal sent', position: 3, category: 'open' },
+  { key: 'won', name: 'Won', position: 4, category: 'won' },
+  { key: 'lost', name: 'Lost', position: 5, category: 'lost' },
+] as const;
+
+export type StageCategory = 'open' | 'won' | 'lost';
+
+export const LEAD_STATUSES = ['open', 'won', 'lost', 'archived'] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+export const LEAD_PRIORITIES = ['low', 'normal', 'high'] as const;
+export type LeadPriority = (typeof LEAD_PRIORITIES)[number];
+
+export const LEAD_OUTCOMES = [
+  'connected',
+  'no_answer',
+  'not_reachable',
+  'wrong_number',
+  'interested',
+  'not_interested',
+  'callback',
+] as const;
+export type LeadOutcome = (typeof LEAD_OUTCOMES)[number];
+
+export const LEAD_OUTCOME_LABELS: Record<LeadOutcome, string> = {
+  connected: 'Connected',
+  no_answer: 'No answer',
+  not_reachable: 'Not reachable',
+  wrong_number: 'Wrong number',
+  interested: 'Interested',
+  not_interested: 'Not interested',
+  callback: 'Callback promised',
+};
+
+export const ACTIVITY_KINDS = [
+  'call',
+  'note',
+  'whatsapp',
+  'email',
+  'meeting',
+  'stage_change',
+  'assignment',
+  'import',
+  'system',
+] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+
+export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
+  call: 'Call',
+  note: 'Note',
+  whatsapp: 'WhatsApp',
+  email: 'Email',
+  meeting: 'Meeting',
+  stage_change: 'Stage changed',
+  assignment: 'Assigned',
+  import: 'Imported',
+  system: 'System',
+};
+
+export const WORKING_DAYS = [
+  { value: 1, label: 'Mon' },
+  { value: 2, label: 'Tue' },
+  { value: 3, label: 'Wed' },
+  { value: 4, label: 'Thu' },
+  { value: 5, label: 'Fri' },
+  { value: 6, label: 'Sat' },
+  { value: 0, label: 'Sun' },
+] as const;
+
+export const LEAD_SOURCE_KEYS = [
+  'website_form',
+  'csv_import',
+  'meta_lead_ads',
+  'google_lead_forms',
+  'indiamart',
+  'justdial',
+  'manual',
+  'api',
+] as const;
+export type LeadSourceKey = (typeof LEAD_SOURCE_KEYS)[number];
+
+export const LEAD_SOURCE_LABELS: Record<LeadSourceKey, string> = {
+  website_form: 'Website form',
+  csv_import: 'CSV import',
+  meta_lead_ads: 'Meta lead ads',
+  google_lead_forms: 'Google lead forms',
+  indiamart: 'IndiaMART',
+  justdial: 'JustDial',
+  manual: 'Added by hand',
+  api: 'API / webhook',
+};
+
+export const ONBOARDING_STEPS = [
+  'verify_email',
+  'organization',
+  'business_profile',
+  'invite_team',
+  'pipeline',
+  'working_hours',
+  'lead_source',
+  'email_integration',
+  'import_leads',
+  'privacy_settings',
+] as const;
+
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+
+export const ONBOARDING_STEP_COPY: Record<
+  OnboardingStep,
+  { title: string; description: string; optional: boolean }
+> = {
+  verify_email: {
+    title: 'Verify your email',
+    description: 'We sent a verification link. It keeps account recovery and invitations secure.',
+    optional: false,
+  },
+  organization: {
+    title: 'Create your organization',
+    description: 'This is the workspace your team will share. You can rename it later.',
+    optional: false,
+  },
+  business_profile: {
+    title: 'Tell us about your sales floor',
+    description:
+      'Business type and team size tune the defaults we suggest. Nothing is shared publicly.',
+    optional: false,
+  },
+  invite_team: {
+    title: 'Invite your team',
+    description: 'Owners, managers, team leads, agents and QA reviewers get different permissions.',
+    optional: true,
+  },
+  pipeline: {
+    title: 'Set up your pipeline',
+    description:
+      'Name the stages your deals move through. The pipeline board itself ships in Phase 2.',
+    optional: true,
+  },
+  working_hours: {
+    title: 'Working hours and time zone',
+    description: 'Used for follow-up reminders, distribution rules and reporting cut-offs.',
+    optional: true,
+  },
+  lead_source: {
+    title: 'Choose your first lead source',
+    description:
+      'Pick the source you rely on most. Connectors are labelled with their real availability.',
+    optional: true,
+  },
+  email_integration: {
+    title: 'Connect email when you are ready',
+    description: 'Email sending ships in Phase 6. Skip now and connect later from settings.',
+    optional: true,
+  },
+  import_leads: {
+    title: 'Import leads',
+    description: 'CSV import with column mapping ships in Phase 2. You can add sample leads then.',
+    optional: true,
+  },
+  privacy_settings: {
+    title: 'Permissions, privacy and notifications',
+    description:
+      'Review what each role can see and choose the notification defaults for your team.',
+    optional: true,
+  },
+};
+
+export interface OnboardingProgress {
+  completed: string[];
+  skipped: string[];
+  pipelineStages?: string[];
+  leadSource?: string | null;
+  notifications?: {
+    notifyTaskReminders: boolean;
+    notifyCustomerReplies: boolean;
+    notifyDailyDigest: boolean;
+    quietHoursEnabled: boolean;
+  } | null;
+  emailProvider?: string | null;
+}
+
+export function isStepTerminal(progress: OnboardingProgress, step: OnboardingStep): boolean {
+  return progress.completed.includes(step) || progress.skipped.includes(step);
+}
+
+const STEP_KEYS = new Set<string>(ONBOARDING_STEPS);
+
+export function normalizeOnboardingProgress(value: unknown): OnboardingProgress {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  const cleanSteps = (input: unknown): string[] =>
+    Array.isArray(input)
+      ? input.filter((item): item is string => typeof item === 'string' && STEP_KEYS.has(item))
+      : [];
+  const notifications =
+    record.notifications && typeof record.notifications === 'object'
+      ? (record.notifications as Record<string, unknown>)
+      : null;
+  return {
+    completed: cleanSteps(record.completed),
+    skipped: cleanSteps(record.skipped),
+    pipelineStages: Array.isArray(record.pipelineStages)
+      ? record.pipelineStages.filter((item): item is string => typeof item === 'string')
+      : [],
+    leadSource: typeof record.leadSource === 'string' ? record.leadSource : null,
+    notifications:
+      notifications &&
+      typeof notifications.notifyTaskReminders === 'boolean' &&
+      typeof notifications.notifyCustomerReplies === 'boolean' &&
+      typeof notifications.notifyDailyDigest === 'boolean' &&
+      typeof notifications.quietHoursEnabled === 'boolean'
+        ? {
+            notifyTaskReminders: notifications.notifyTaskReminders,
+            notifyCustomerReplies: notifications.notifyCustomerReplies,
+            notifyDailyDigest: notifications.notifyDailyDigest,
+            quietHoursEnabled: notifications.quietHoursEnabled,
+          }
+        : null,
+    emailProvider: typeof record.emailProvider === 'string' ? record.emailProvider : null,
+  };
+}
+
+export function firstIncompleteStep(
+  progress: OnboardingProgress | null | undefined,
+): OnboardingStep | null {
+  if (!progress) return ONBOARDING_STEPS[0];
+  return ONBOARDING_STEPS.find((step) => !isStepTerminal(progress, step)) ?? null;
+}
+
+export function isSetupComplete(progress: OnboardingProgress | null | undefined): boolean {
+  return firstIncompleteStep(progress) === null;
+}
+
+export function onboardingPercent(progress: OnboardingProgress | null | undefined): number {
+  if (!progress) return 0;
+  const done = ONBOARDING_STEPS.filter((step) => isStepTerminal(progress, step)).length;
+  return Math.round((done / ONBOARDING_STEPS.length) * 100);
+}
+
+export const INTEGRATION_STATUSES = ['phase_2', 'phase_6', 'unverified'] as const;
+export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
+
+export interface IntegrationEntry {
+  key: string;
+  name: string;
+  category: string;
+  status: IntegrationStatus;
+  detail: string;
+}
+
+export const INTEGRATIONS: readonly IntegrationEntry[] = [
+  {
+    key: 'website_forms',
+    name: 'Website lead forms',
+    category: 'Lead capture',
+    status: 'phase_2',
+    detail: 'Signed webhook API and an embeddable form snippet.',
+  },
+  {
+    key: 'csv_import',
+    name: 'CSV / Excel import',
+    category: 'Lead capture',
+    status: 'phase_2',
+    detail: 'Column mapping, validation and downloadable error reports.',
+  },
+  {
+    key: 'meta_lead_ads',
+    name: 'Meta lead ads',
+    category: 'Lead capture',
+    status: 'phase_6',
+    detail: 'Adapter interface is designed; Meta app access has not been verified.',
+  },
+  {
+    key: 'google_lead_forms',
+    name: 'Google lead forms',
+    category: 'Lead capture',
+    status: 'phase_6',
+    detail: 'Adapter interface is designed; Google access has not been verified.',
+  },
+  {
+    key: 'indiamart',
+    name: 'IndiaMART',
+    category: 'Marketplace',
+    status: 'unverified',
+    detail: 'Planned adapter. Requires a seller account and API access we do not have yet.',
+  },
+  {
+    key: 'justdial',
+    name: 'JustDial',
+    category: 'Marketplace',
+    status: 'unverified',
+    detail: 'Planned adapter. Requires a business account and API access we do not have yet.',
+  },
+  {
+    key: 'gmail',
+    name: 'Gmail / Google Workspace',
+    category: 'Email',
+    status: 'phase_6',
+    detail: 'OAuth connection, template sending and reply sync are planned for Phase 6.',
+  },
+  {
+    key: 'microsoft365',
+    name: 'Microsoft 365',
+    category: 'Email',
+    status: 'phase_6',
+    detail: 'Graph-based sending and reply sync are planned for Phase 6.',
+  },
+  {
+    key: 'whatsapp_click',
+    name: 'WhatsApp click-to-chat',
+    category: 'Messaging',
+    status: 'phase_6',
+    detail: 'Opens a wa.me link with an approved template. Delivery is never assumed.',
+  },
+  {
+    key: 'whatsapp_business',
+    name: 'WhatsApp Business Platform',
+    category: 'Messaging',
+    status: 'phase_6',
+    detail: 'Official provider integration, templates and inbound webhooks. Not connected yet.',
+  },
+];
+
+export const INTEGRATION_STATUS_LABELS: Record<IntegrationStatus, string> = {
+  phase_2: 'Phase 2',
+  phase_6: 'Phase 6',
+  unverified: 'Awaiting access',
+};

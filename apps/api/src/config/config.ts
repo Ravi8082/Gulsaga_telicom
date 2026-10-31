@@ -1,0 +1,117 @@
+// Copyright (c) 2026 Vaani CRM
+// SPDX-License-Identifier: UNLICENSED
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+
+export interface AppConfig {
+  nodeEnv: 'development' | 'test' | 'production';
+  port: number;
+  webOrigin: string;
+  databaseUrl: string;
+  authDatabaseUrl: string;
+  jwtSecret: string;
+  accessTtlSeconds: number;
+  refreshTtlDays: number;
+  cookieDomain: string | undefined;
+  cookieSecure: boolean;
+  trustProxy: boolean;
+  loginMaxFailures: number;
+  loginLockMinutes: number;
+  passwordResetTtlMinutes: number;
+  emailVerificationTtlHours: number;
+  mailFrom: string;
+  mailboxDir: string;
+  redisUrl: string;
+}
+
+const bool = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+  DATABASE_URL: z.string().min(1),
+  AUTH_DATABASE_URL: z.string().min(1),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  COOKIE_DOMAIN: z.string().optional().default(''),
+  COOKIE_SECURE: bool.default('false'),
+  TRUST_PROXY: bool.default('false'),
+  LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(50).default(8),
+  LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
+  EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(48),
+  MAIL_FROM: z.string().min(3).default('Vaani CRM <no-reply@vaani.local>'),
+  MAILBOX_DIR: z.string().min(1).default('var/mailbox'),
+  REDIS_URL: z.string().optional().default(''),
+});
+
+export function findRepoRoot(start: string): string {
+  let current = path.resolve(start);
+  for (let depth = 0; depth < 6; depth += 1) {
+    const pkgPath = path.join(current, 'package.json');
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { workspaces?: unknown };
+        if (pkg.workspaces) return current;
+      } catch {
+        // keep walking
+      }
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return process.cwd();
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${details}`);
+  }
+  const value = parsed.data;
+
+  if (value.NODE_ENV === 'production') {
+    if (value.JWT_SECRET.includes('dev-only')) {
+      throw new Error('JWT_SECRET still contains the development placeholder');
+    }
+    if (!value.WEB_ORIGIN.startsWith('https://')) {
+      throw new Error('WEB_ORIGIN must use https in production');
+    }
+  }
+
+  const root = findRepoRoot(process.cwd());
+  const mailboxDir = path.isAbsolute(value.MAILBOX_DIR)
+    ? value.MAILBOX_DIR
+    : path.resolve(root, value.MAILBOX_DIR);
+
+  return {
+    nodeEnv: value.NODE_ENV,
+    port: value.API_PORT,
+    webOrigin: value.WEB_ORIGIN.replace(/\/$/, ''),
+    databaseUrl: value.DATABASE_URL,
+    authDatabaseUrl: value.AUTH_DATABASE_URL,
+    jwtSecret: value.JWT_SECRET,
+    accessTtlSeconds: value.ACCESS_TOKEN_TTL_SECONDS,
+    refreshTtlDays: value.REFRESH_TOKEN_TTL_DAYS,
+    cookieDomain: value.COOKIE_DOMAIN ? value.COOKIE_DOMAIN : undefined,
+    cookieSecure: value.COOKIE_SECURE,
+    trustProxy: value.TRUST_PROXY,
+    loginMaxFailures: value.LOGIN_MAX_FAILURES,
+    loginLockMinutes: value.LOGIN_LOCK_MINUTES,
+    passwordResetTtlMinutes: value.PASSWORD_RESET_TTL_MINUTES,
+    emailVerificationTtlHours: value.EMAIL_VERIFICATION_TTL_HOURS,
+    mailFrom: value.MAIL_FROM,
+    mailboxDir,
+    redisUrl: value.REDIS_URL,
+  };
+}
+
+export const APP_CONFIG = Symbol('APP_CONFIG');

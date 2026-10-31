@@ -1,0 +1,136 @@
+// Copyright (c) 2026 Vaani CRM
+// SPDX-License-Identifier: UNLICENSED
+
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import {
+  assignLeadSchema,
+  createLeadSchema,
+  leadBoardQuerySchema,
+  leadListQuerySchema,
+  logActivitySchema,
+  moveLeadStageSchema,
+  PERMISSIONS,
+  updateLeadSchema,
+  type AssignLeadInput,
+  type CreateLeadInput,
+  type LeadBoard,
+  type LeadBoardQuery,
+  type LeadCounts,
+  type LeadDetail,
+  type LeadListQuery,
+  type LeadRow,
+  type LogActivityInput,
+  type MoveLeadStageInput,
+  type Paginated,
+  type UpdateLeadInput,
+} from '@vaani/shared';
+import type { AuthedRequest } from '../common/auth.types';
+import { CurrentAuth, RequireAnyPermissions, RequirePermissions } from '../common/decorators';
+import { ZodValidationPipe } from '../common/zod.pipe';
+import { LeadsService } from './leads.service';
+
+const LEAD_VIEW_PERMISSIONS = [
+  PERMISSIONS.LEADS_VIEW_OWN,
+  PERMISSIONS.LEADS_VIEW_TEAM,
+  PERMISSIONS.LEADS_VIEW_ALL,
+] as const;
+
+@Controller('leads')
+@RequireAnyPermissions(...LEAD_VIEW_PERMISSIONS)
+export class LeadsController {
+  constructor(private readonly leads: LeadsService) {}
+
+  @Get()
+  list(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Query(new ZodValidationPipe(leadListQuerySchema)) query: LeadListQuery,
+  ): Promise<Paginated<LeadRow>> {
+    return this.leads.list(auth, query);
+  }
+
+  @Get('counts')
+  counts(@CurrentAuth() auth: NonNullable<AuthedRequest['auth']>): Promise<LeadCounts> {
+    return this.leads.counts(auth);
+  }
+
+  @Get('board')
+  board(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Query(new ZodValidationPipe(leadBoardQuerySchema)) query: LeadBoardQuery,
+  ): Promise<LeadBoard> {
+    return this.leads.board(auth, query.pipelineId);
+  }
+
+  @Get(':id')
+  detail(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) leadId: string,
+  ): Promise<LeadDetail> {
+    return this.leads.getDetail(auth, leadId);
+  }
+
+  @Post()
+  @HttpCode(201)
+  create(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Body(new ZodValidationPipe(createLeadSchema)) body: CreateLeadInput,
+    @Req() req: AuthedRequest,
+  ): Promise<LeadDetail> {
+    return this.leads.create(auth, body, req);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) leadId: string,
+    @Body(new ZodValidationPipe(updateLeadSchema)) body: UpdateLeadInput,
+    @Req() req: AuthedRequest,
+  ): Promise<LeadDetail> {
+    return this.leads.update(auth, leadId, body, req);
+  }
+
+  @Post(':id/stage')
+  @HttpCode(200)
+  moveStage(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) leadId: string,
+    @Body(new ZodValidationPipe(moveLeadStageSchema)) body: MoveLeadStageInput,
+    @Req() req: AuthedRequest,
+  ): Promise<LeadDetail> {
+    return this.leads.moveStage(auth, leadId, body, req);
+  }
+
+  @Post(':id/assign')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.LEADS_ASSIGN)
+  assign(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) leadId: string,
+    @Body(new ZodValidationPipe(assignLeadSchema)) body: AssignLeadInput,
+    @Req() req: AuthedRequest,
+  ): Promise<LeadDetail> {
+    return this.leads.assign(auth, leadId, body, req);
+  }
+
+  @Post(':id/activities')
+  @HttpCode(200)
+  logActivity(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) leadId: string,
+    @Body(new ZodValidationPipe(logActivitySchema)) body: LogActivityInput,
+    @Req() req: AuthedRequest,
+  ): Promise<LeadDetail> {
+    return this.leads.logActivity(auth, leadId, body, req);
+  }
+}

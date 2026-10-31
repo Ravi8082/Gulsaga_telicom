@@ -1,0 +1,13 @@
+node_modules
+dist
+.next
+out
+coverage
+var
+package-lock.json
+*.sql
+*.svg
+*.png
+*.jpg
+*.ico
+*.webmanifest

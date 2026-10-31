@@ -1,0 +1,248 @@
+/* Copyright (c) 2026 Vaani CRM */
+/* SPDX-License-Identifier: UNLICENSED */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper: 247 242 232;
+  --raised: 255 251 243;
+  --ink: 24 23 20;
+  --muted: 88 82 72;
+  --line: 216 206 188;
+  --accent: 15 107 82;
+  --accent-strong: 10 85 64;
+  --accent-ink: 250 246 236;
+  --warm: 197 136 32;
+  --warm-soft: 244 227 196;
+  --danger: 163 59 42;
+}
+
+[data-theme='dark'] {
+  --paper: 18 18 16;
+  --raised: 27 26 23;
+  --ink: 244 238 226;
+  --muted: 178 169 154;
+  --line: 58 54 46;
+  --accent: 73 184 146;
+  --accent-strong: 106 203 167;
+  --accent-ink: 8 30 23;
+  --warm: 229 178 90;
+  --warm-soft: 58 46 27;
+  --danger: 214 116 96;
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    background-image: radial-gradient(
+      circle at 12% -10%,
+      rgb(var(--warm-soft) / 0.42),
+      transparent 42%
+    );
+    background-repeat: no-repeat;
+    background-size: 100% 760px;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display font-medium text-ink;
+    font-variation-settings:
+      'SOFT' 30,
+      'WONK' 1;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: rgb(var(--accent) / 0.22);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  input,
+  textarea,
+  select {
+    color-scheme: light;
+  }
+
+  [data-theme='dark'] input,
+  [data-theme='dark'] textarea,
+  [data-theme='dark'] select {
+    color-scheme: dark;
+  }
+}
+
+@layer components {
+  .container-page {
+    @apply container;
+  }
+
+  .eyebrow {
+    @apply text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-muted;
+  }
+
+  .display-1 {
+    @apply font-display text-display-xl;
+  }
+
+  .display-2 {
+    @apply font-display text-display-lg;
+  }
+
+  .display-3 {
+    @apply font-display text-display-md;
+  }
+
+  .lede {
+    @apply text-lg leading-relaxed text-muted sm:text-xl;
+  }
+
+  .hairline {
+    @apply border-t border-line;
+  }
+
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-full border text-sm font-semibold transition
+      disabled:pointer-events-none disabled:opacity-55;
+  }
+
+  .btn-primary {
+    @apply btn border-transparent bg-accent px-6 py-3 text-accent-ink hover:bg-accent-strong;
+  }
+
+  .btn-secondary {
+    @apply btn border-line bg-transparent px-6 py-3 text-ink hover:border-ink/40 hover:bg-ink/5;
+  }
+
+  .btn-ghost {
+    @apply btn border-transparent bg-transparent px-3 py-2 text-muted hover:bg-ink/5 hover:text-ink;
+  }
+
+  .btn-sm {
+    @apply px-4 py-2 text-xs;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-raised/70 px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-muted;
+  }
+
+  .card-surface {
+    @apply rounded-2xl border border-line bg-raised/85 shadow-hair backdrop-blur-sm;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
+
+  .field-hint {
+    @apply mt-1.5 text-xs leading-relaxed text-muted;
+  }
+
+  .field-error {
+    @apply mt-1.5 text-xs font-medium text-danger;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-line bg-paper px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70
+      focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25;
+  }
+
+  .textarea {
+    @apply input min-h-[7.5rem] resize-y;
+  }
+
+  .select {
+    @apply input appearance-none pr-9;
+  }
+
+  .rule-grid {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      rgb(var(--line) / 0.42) 0,
+      rgb(var(--line) / 0.42) 1px,
+      transparent 1px,
+      transparent 2.5rem
+    );
+  }
+
+  .link-quiet {
+    @apply text-muted underline decoration-line underline-offset-4 transition hover:text-ink hover:decoration-ink/50;
+  }
+
+  .prose-legal {
+    @apply space-y-5 text-[0.95rem] leading-relaxed text-muted;
+  }
+
+  .prose-legal h2 {
+    @apply mt-10 font-display text-2xl text-ink;
+  }
+
+  .prose-legal h3 {
+    @apply mt-6 text-base font-semibold text-ink;
+  }
+
+  .prose-legal ul {
+    @apply list-disc space-y-2 pl-5;
+  }
+
+  .prose-legal a {
+    @apply text-ink underline decoration-accent/50 underline-offset-4 hover:decoration-accent;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .grain {
+    position: relative;
+  }
+
+  .grain::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    background-image: radial-gradient(rgb(var(--ink) / 0.12) 0.5px, transparent 0.6px);
+    background-size: 5px 5px;
+    mix-blend-mode: multiply;
+  }
+
+  [data-theme='dark'] .grain::after {
+    opacity: 0.22;
+    mix-blend-mode: screen;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,86 @@
+# Copyright (c) 2026 Vaani CRM
+# SPDX-License-Identifier: UNLICENSED
+#
+# Local/CI parity for the deployment target. The api and web images are built by
+# CI (see .github/workflows/ci.yml); they have not been built on this machine
+# because Docker is not installed here.
+#
+#   docker compose up --build          # postgres + redis + api + web
+#   docker compose run --rm api node packages/db/scripts/migrate.mjs
+#
+# Never commit this file's secrets: everything below reads from .env, and the
+# passwords are placeholders for local use only.
+
+name: vaani-crm
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DEV_DB_ADMIN_PASSWORD:-postgres}
+      POSTGRES_DB: ${DEV_DB_NAME:-vaani_dev}
+    ports:
+      - '${DEV_DB_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    # Phase 1 runs background work in-process; REDIS_URL is empty by default.
+    # This service exists so the Phase 2 BullMQ worker has its broker ready.
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      API_PORT: 3001
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      ADMIN_DATABASE_URL: postgres://postgres:${DEV_DB_ADMIN_PASSWORD:-postgres}@postgres:5432/${DEV_DB_NAME:-vaani_dev}
+      DATABASE_URL: postgres://vaani_app:${DEV_DB_APP_PASSWORD:-dev_app_password}@postgres:5432/${DEV_DB_NAME:-vaani_dev}
+      AUTH_DATABASE_URL: postgres://vaani_auth:${DEV_DB_AUTH_PASSWORD:-dev_auth_password}@postgres:5432/${DEV_DB_NAME:-vaani_dev}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a unique 32+ character value}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-file}
+      MAIL_FROM: ${MAIL_FROM:-Vaani CRM <no-reply@vaani.local>}
+      MAILBOX_DIR: var/mailbox
+      REDIS_URL: ${REDIS_URL:-}
+    ports:
+      - '3001:3001'
+    volumes:
+      - mailbox:/repo/var/mailbox
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      - api
+    environment:
+      NODE_ENV: production
+      API_ORIGIN: http://api:3001
+      WEB_ORIGIN: http://localhost:3000
+    ports:
+      - '3000:3000'
+
+volumes:
+  pgdata:
+  mailbox:

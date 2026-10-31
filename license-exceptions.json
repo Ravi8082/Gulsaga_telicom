@@ -1,0 +1,25 @@
+[
+  {
+    "package": "caniuse-lite",
+    "license": "CC-BY-4.0",
+    "devOnly": true,
+    "reason": "Browser-support dataset pulled in by browserslist through the Next.js build. It is never shipped to customers or served to users; the CC-BY-4.0 attribution is recorded in DEPENDENCIES.md.",
+    "expires": "2027-04-30"
+  },
+  {
+    "package": "@img/sharp",
+    "prefix": true,
+    "license": "Apache-2.0 AND LGPL-3.0-or-later",
+    "devOnly": true,
+    "reason": "Optional native image codec packages installed by Next.js. No page in this repository uses next/image or an <img> element (verified by grep of apps/web/src), so sharp is never loaded on a served request. If image optimisation is introduced, this exception must be re-reviewed before that ships.",
+    "expires": "2027-04-30"
+  },
+  {
+    "package": "@img/sharp",
+    "prefix": true,
+    "license": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
+    "devOnly": true,
+    "reason": "Same optional Next.js image dependency family as the entry above, reported with an extra MIT component on the wasm build.",
+    "expires": "2027-04-30"
+  }
+]
