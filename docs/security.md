@@ -39,11 +39,13 @@ The plaintext token exists only inside the mail message.
 httpOnly path `/api/v1/auth` so it is never sent to non-auth endpoints; `vaani_csrf` non-httpOnly so the
 web app can read it and echo it in a header. All are `SameSite=Lax`.
 
-- Gap: no `__Host-` / `__Secure-` name prefixes.
-- Gap: `secure` follows `COOKIE_SECURE`, which defaults to `false`, and
-  [config.ts:81-88](../apps/api/src/config/config.ts#L81-L88) validates `JWT_SECRET` and `WEB_ORIGIN` in
-  production but **does not force `COOKIE_SECURE=true`**. A deployment that forgets the flag runs session
-  cookies over plain HTTP without complaint.
+- Gap: no `__Host-` / `__Secure-` name prefixes. `__Host-` is impossible for `vaani_rt` because the prefix
+  requires `Path=/` and that cookie is scoped to `/api/v1/auth`; `__Secure-` requires the secure flag, so
+  the rename has to ship together with the web app's `vaani_csrf` read and with `COOKIE_SECURE` on.
+- `secure` follows `COOKIE_SECURE`, which defaults to `false` for local `http://localhost`, and
+  [config.ts:118-130](../apps/api/src/config/config.ts#L118-L130) now **refuses to boot in production unless
+  `COOKIE_SECURE=true`** — a deployment can no longer forget the flag and silently run session cookies over
+  plain HTTP. Covered by `apps/api/test/security-headers.spec.ts`.
 
 ## 2. CSRF
 
@@ -52,8 +54,9 @@ Double-submit: the non-httpOnly `vaani_csrf` cookie must equal the `x-csrf-token
 `CsrfGuard` also rejects any mutating request whose `Origin` header is present and not exactly
 `WEB_ORIGIN`, before the token check.
 
-Ordering is part of the design and is easy to break: guards run Throttler → Auth → Permissions → Csrf,
-and the token check is skipped when `request.auth` is absent. Consequences, all covered by tests:
+Ordering is part of the design and is easy to break: guards run Auth → Throttler → Permissions → Csrf,
+and the token check is skipped when `request.auth` is absent. Auth runs first so the rate limiter can count
+per agent instead of per IP. Consequences, all covered by tests:
 
 - Anonymous `POST /auth/register` / `/auth/login` — no CSRF header needed (there is no session yet).
 - The same endpoints called while signed in — CSRF header required, else `403 /security check failed/i`.
@@ -138,8 +141,8 @@ mobile number`), never the offending cell value, so a preview error cannot echo 
   API endpoint exposes it yet.
 - **Unmatched call-log numbers are never persisted or logged.** Sync re-matches each number against the
   caller's own leads; a personal number counts toward `discarded` and appears in no table, request line or
-  audit field. The audit row stores counts only (`received`, `matched`, `discarded`, `duplicates`), never a
-  phone number.
+  audit field. The audit row stores counts only (`received`, `matched`, `discarded`, `duplicates`, `invalid`),
+  never a phone number.
 - **Recording access is audited, not logged.** Upload, download and delete write `call.recording_uploaded`,
   `call.recording_played` and `call.recording_deleted` audit rows with the call id, never the file contents
   or a storage path in the summary. The download response is `Cache-Control: private, no-store`.
@@ -153,7 +156,7 @@ mobile number`), never the offending cell value, so a preview error cannot echo 
 
 ## 6. Rate limiting and abuse
 
-Global 120 req/min/IP, tightened per route
+Global `RATE_LIMIT_PER_MINUTE` (default 120) **per signed-in agent**, tightened per route
 ([auth.controller.ts](../apps/api/src/auth/auth.controller.ts),
 [public.controller.ts](../apps/api/src/public/public.controller.ts)):
 
@@ -172,39 +175,77 @@ Global 120 req/min/IP, tightened per route
 | `imports/:id/commit`                               |           10 |
 | `auth/mobile/login`                                |            8 |
 | `auth/mobile/refresh`                              |           60 |
+| `POST /calls` and `PATCH /calls/:id`               |           60 |
+| `POST /calls/sync`                                 |           15 |
 
-Call, dashboard and device routes use the global 120/min default. `POST /calls/sync` is therefore also
-120/min per IP; a grouped sync request can carry many entries, so the practical limit is the request count,
-not the number of calls. A per-agent sync budget is worth adding before large fleets.
+Signed-in routes key the counter on `org id + user id`
+([rate-limit.guard.ts](../apps/api/src/common/rate-limit.guard.ts)), because a call centre shares one office
+IP: one handset's runaway sync must not spend the budget of every teammate. Requests with no session —
+sign-in, registration, public forms — keep the IP key, which is also where credential stuffing shows up.
+The `test/rate-limit.spec.ts` suite proves both halves: exhausting `/calls/sync` as one agent leaves a second
+agent on the same IP untouched, and the eighth sign-in from one IP passes while the ninth is refused.
+A grouped sync request can carry up to `CALL_LOG_SYNC_MAX_ENTRIES` entries, so the practical cap is the
+request count, not the number of calls.
 
 Account lockout is stored in Postgres (`users.failed_login_count`, `locked_until`; defaults 8 failures /
 15 minutes) so it survives an API restart and applies across nodes. Successful login resets both.
 
-Throttling is in-memory (`@nestjs/throttler`), which is per-process. With more than one API replica the
-effective limit multiplies — Redis-backed storage is a Phase 2 requirement.
+Counters live in one process unless `REDIS_URL` is set, in which case
+[redis.ts](../apps/api/src/common/redis.ts) keeps them in Redis with a fixed window (`INCR`, then
+`PEXPIRE … NX`, then `PTTL` in one transaction, so a hammering client cannot push its own reset time
+forward). Until that is pointed at a real server the Redis path is unit-tested against a fake, not proven
+against Redis; several replicas without it each count separately.
 
 ## 7. Transport, headers, CORS
 
 - CORS is enabled only for `WEB_ORIGIN` with credentials
   ([main.ts:35-38](../apps/api/src/main.ts#L35-L38)). `TRUST_PROXY=false` by default; enabling it sets
   `trust proxy` to 1 hop, which is what rate limiting and IP hashing depend on.
-- `helmet` is installed with `crossOriginResourcePolicy: same-site`, but
-  **`contentSecurityPolicy: false`** — there is no CSP today. This is the largest single hardening gap in
-  Phase 1 and needs a policy that allows the web origin, the API origin, and the font/script sources.
+- `helmet` runs with `contentSecurityPolicy: false` and `crossOriginResourcePolicy: same-site`
+  ([main.ts:34-38](../apps/api/src/main.ts#L34-L38)); the CSP is written by this project on both origins:
+  - API ([security-headers.ts](../apps/api/src/common/security-headers.ts), mounted at
+    [main.ts:39](../apps/api/src/main.ts#L39)): `default-src 'none'; img-src 'self'; media-src 'self';
+object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, plus
+    `upgrade-insecure-requests` in production. The API only serves JSON, audio and redirects, so nothing
+    should ever execute from it. `media-src 'self'` exists only so an operator pasting a recording URL into
+    the address bar still gets the browser's media player, which `default-src 'none'` would otherwise block.
+  - Web ([next.config.ts:18-37](../apps/web/next.config.ts#L18-L37)): `default-src 'self'`, self-hosted
+    fonts/images (fontsource ships the WOFF2 into `/_next/static/media`), and a `connect-src` built from the
+    same `NEXT_PUBLIC_API_URL` that [api.ts:4](../apps/web/src/lib/api.ts#L4) calls, so the policy cannot
+    drift from the origin the app actually uses. Development adds `'unsafe-eval'` (the dev bundle is
+    eval-wrapped) and `ws://localhost:*` for HMR; production drops both and adds
+    `upgrade-insecure-requests`.
+  - Residual, deliberately: `script-src` keeps `'unsafe-inline'` because the App Router streams its RSC
+    payload through inline `<script>` tags, and `'sha256-…'` cannot cover tags that differ per request.
+    Closing it needs a per-request nonce (`experimental.csp.scriptSrcNonce`), which turns every page dynamic
+    — Phase 5 work, not a pilot blocker. `style-src` keeps `'unsafe-inline'` for React style attributes.
+  - Verified: production `next build` + `next start` on `http://localhost:3000` with the policy above —
+    home, `/login` and `/register` render with zero console violations and the session check reaches
+    `http://localhost:3001/api/v1/auth/me` (401, i.e. the request was allowed and answered).
 - Both Dockerfiles run as `USER node` on `node:22-alpine`; the compose file keeps PostgreSQL and Redis on
   an internal network.
 
 ## 8. Secrets and dependencies
 
-- `.env` is git-ignored; `.env.example` carries obviously fake values and the API refuses to boot in
-  production while `JWT_SECRET` contains `dev-only`
-  ([config.ts:82](../apps/api/src/config/config.ts#L82)).
+- `.env` is git-ignored, and `.env.example` now carries **no** secret at all: every password and connection
+  string line is blank, `scripts/dev-db.mjs` refuses to start a cluster without `DEV_DB_ADMIN_PASSWORD`,
+  `migrate.mjs` refuses to invent the `vaani_app` / `vaani_auth` passwords, `seed.mjs` takes the demo
+  password from `VAANI_DEMO_PASSWORD` and never prints it, and compose interpolation uses `${VAR:?…}` so a
+  missing value stops the command. The API still refuses to boot in production while `JWT_SECRET` contains
+  `dev-only` ([config.ts:119](../apps/api/src/config/config.ts#L119)). CI generates its own throwaway
+  passwords instead of copying the template
+  ([ci.yml:31](../.github/workflows/ci.yml#L31)).
+- The local cluster's data directory is `DEV_DB_DATA_DIR` (`~/VaaniData/pgdata`), outside the repository, so
+  `git clean -fdx`, a re-clone or deleting the project folder cannot remove real data — and cannot leak it
+  into a commit either.
 - Firebase credentials (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`) are env-only and must be
   all set or all blank; the config rejects a partial set. With none set, push is `skipped` and no token or
   credential is logged. Pushing is unverified against Google (§ below).
 - Recording files are written under `RECORDING_DIR` with mode `0600` and a UUID filename; the storage key is
-  tenant-prefixed and checked to stay inside the root, so a crafted key cannot escape the directory. There
-  is no encryption-at-rest layer beyond the disk, no signed URL and no retention purge yet.
+  tenant-prefixed and checked to stay inside the root, so a crafted key cannot escape the directory. There is
+  no encryption-at-rest layer beyond the disk on the `local` driver; `STORAGE_DRIVER=s3` moves the objects
+  into a bucket and playback uses short-lived presigned URLs (see §11), and the retention sweep honours each
+  organization's `data_retention_policies.recording_days`.
 - The Android licence gate is separate from the Node gate and runs in its own CI job. Its three coordinate
   exceptions are documented in `apps/android/app/build.gradle.kts`; EPL-1.0 is accepted only for unit-test
   classpaths (JUnit 4) and never for the app runtime.
@@ -303,8 +344,11 @@ cannot silently rewrite an agent's wrap-up through this API today.
 **Personal-call privacy.** Android sync sends the call-log window to `POST /calls/sync`. The server
 normalizes each number, looks it up among the **caller's own non-archived leads**, and inserts only matches.
 Every other entry is counted as `discarded` and dropped before any insert, audit field or log line. The
-response reports per-entry status (`created`, `duplicate`, `discarded`, `failed`) by index only. This was
-verified with a live mixed batch: six received, three matched, three discarded, two duplicates.
+response reports per-entry status (`created`, `duplicate`, `discarded`, `invalid`, `failed`) by index only,
+and the five counters are disjoint. The suite's mixed batch of six entries comes back as one recorded, one
+discarded unknown number, one duplicate, two `invalid` (`time_future`, `time_too_old`) and one `failed`
+unparseable number, so `matched + discarded + duplicates + invalid + failed = received` is asserted on every
+sync response.
 
 **Recordings.** The endpoint accepts only `audio/*` MIME types on a fixed list, ≤ 25 MB, a non-empty body,
 and the header `x-recording-consent: confirmed`. Consent is stored as `consent_confirmed_at`; the file is
@@ -313,28 +357,46 @@ its row. Download requires `recordings.listen` plus call read scope, is audited,
 `private, no-store`. The Android app never records cellular audio itself; it uploads a file the agent
 selects through the system picker.
 
-**Device tokens.** A push token is stored per user and organization and upserted on repeat registration.
-It is never logged. `POST /devices/push-token/remove` deletes it, but **the app does not call that endpoint
-on sign-out**, so a token survives logout until removed server-side or overwritten by a later login.
-Push delivery requires a Firebase project, which does not exist in this build, so `PushService` reports
-`skipped` and no request leaves the server.
+**Device tokens.** A push token is stored per organization and token, so a second agent signing in on the
+same handset takes the row over instead of leaving the previous agent's copy. The token is never logged.
+`SessionManager.logout()` calls `POST /devices/push-token/remove` before clearing the local session, so
+signing out detaches the handset; offline, both calls fail and the session is still cleared locally. A send
+that FCM reports as `UNREGISTERED` deletes the row server-side. Push delivery requires a Firebase project,
+which does not exist in this build, so `PushService` reports `skipped` and no request leaves the server.
 
 Gaps in this slice:
 
-- Recordings on local disk only: no encryption beyond the volume, no signed URL, no retention purge, and
-  multi-replica hosting would break downloads unless storage is moved to S3/R2 first.
-- Push delivery is unverified; a token can be registered but no notification has been delivered via FCM.
-- The app never removes its push token on sign-out; a shared handset keeps the previous agent's token row
-  (inert while push is unconfigured, but wrong the moment FCM is enabled).
-- Call and recording deletion is agent-driven only; there is no admin erasure or retention job.
-- `POST /calls/sync` has no per-agent budget beyond the 120/min IP throttle.
+- Recordings on local disk only when `STORAGE_DRIVER=local` (the default): no encryption beyond the
+  volume, and multi-replica hosting breaks downloads unless storage is moved to `s3`. The `s3` driver gives
+  every replica the same objects and can serve playback through a presigned URL.
+- A presigned playback URL is a bearer token for the length of `RECORDING_URL_TTL_SECONDS` (default 300 s,
+  30-3600 allowed). Anyone holding it can fetch that one recording until it expires, which is why the API
+  audits the listen before issuing it and never puts the link in a log or an email.
+- Retention is a cron, not a guarantee: `recordings_delete_expired(batch)` deletes only rows already past
+  their organization's `data_retention_policies.recording_days`, and files are removed after the row. If the
+  sweep is never scheduled, recordings outlive the policy.
+- Push delivery is unverified end to end; a token can be registered but no notification has been delivered
+  through real FCM (the suite fakes the FCM and OAuth endpoints). The app's sign-out call is compile-checked,
+  not walked on a handset.
+- A session that ends without a sign-out (expired refresh token, app data cleared, uninstall) leaves the
+  token row in place until the handset is registered by the next agent on it, or FCM reports it `UNREGISTERED`
+  and the send prunes it.
+- Call and recording deletion is agent-driven only; there is no admin erasure workflow. The retention sweep
+  covers the scheduled case but is per-organization policy, not a subject-access response.
+- Wrap-up editing is proven at the contract level, not on glass: the API tests cover `PATCH /calls/:id`
+  (including blank-clears-note and omitted-leaves-value), and the app unit-tests cover the request payload
+  and the list-row decode. The edit sheet itself has not been driven on a handset.
 - The consent checkbox is not a substitute for call-recording notice under DPDP/telecom rules.
 
 ## 12. Known risks to carry into Phase 4
 
-1. No CSP. Add one with a report-only period.
-2. `COOKIE_SECURE` not forced in production; no `__Host-` prefixes.
-3. In-memory throttling is single-replica only.
+1. The CSP ships on both origins, but `script-src` still carries `'unsafe-inline'` (see section 7). Until
+   Next supports a nonce without forcing dynamic rendering, an injected inline `<script>` in the web app is
+   still executable — the React escaping and the single `dangerouslySetInnerHTML` audit are the real defence.
+2. `COOKIE_SECURE` is now forced in production, but the cookies are still unprefixed: no `__Host-` /
+   `__Secure-` names, so a subdomain can set a `vaani_at` cookie of its own.
+3. Redis throttle storage and the queued sweep exist but have never met a real Redis on this machine; until
+   they do, a multi-replica deploy counts separately per process unless `REDIS_URL` is set and verified.
 4. Refresh-reuse detection writes to the audit log but raises no alert.
 5. `/app/*` protection is client-side; only the API guards are authoritative.
 6. `GET /api/v1/public/dev-mailbox` serves the local mailbox (verification and reset links) and is already

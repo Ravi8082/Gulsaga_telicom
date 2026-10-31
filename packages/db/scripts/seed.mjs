@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 //
-// Seeds reference data (permissions, system roles, plans) and, outside
-// production, two demo organizations used for local verification and screenshots.
+// Seeds reference data (permissions, system roles, plans) and, outside production
+// and only when VAANI_DEMO_PASSWORD is set, the two demo organizations used for
+// local verification and screenshots.
 
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -63,7 +64,9 @@ const ARGON2_OPTIONS = {
   outputLen: 32,
 };
 
-const DEMO_PASSWORD = 'VaaniDemo2026!';
+// The demo logins are only created when the operator supplies this; the script never invents a
+// password and never prints it.
+const DEMO_PASSWORD = process.env.VAANI_DEMO_PASSWORD ?? '';
 
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -329,7 +332,7 @@ async function seedDemo(client, orgsAlreadyExisted) {
   }
 
   console.log('seeded demo organizations: Meridian Realty, Asha Coaching');
-  console.log(`demo sign-in: demo@vaani.local / ${DEMO_PASSWORD}`);
+  console.log('demo sign-in: demo@vaani.local with the VAANI_DEMO_PASSWORD value you supplied');
 }
 
 /** Creates the default pipeline for an organization that does not have one yet. */
@@ -801,6 +804,13 @@ async function main() {
     const demoAllowed = !production || process.argv.includes('--demo');
     if (!demoAllowed) {
       console.log('skipping demo data in production (pass --demo to override)');
+      return;
+    }
+    if (DEMO_PASSWORD.length < 8) {
+      console.log(
+        'VAANI_DEMO_PASSWORD is unset: reference data only (permissions, system roles, plans). ' +
+          'Set it to also seed the demo organizations, accounts, leads and calls.',
+      );
       return;
     }
 

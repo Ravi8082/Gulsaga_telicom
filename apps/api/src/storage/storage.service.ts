@@ -1,72 +1,62 @@
 // Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, type ReadStream } from 'node:fs';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config/config';
-import { AppError } from '../common/app-error';
+import { LocalDriver } from './local-driver';
+import { S3Driver } from './s3-driver';
+import type { RecordingContent, RecordingDriver, StoredRecording } from './recording-driver';
 
 /**
- * Recording files live on local disk in this phase. The interface is deliberately
- * small so an S3 adapter can replace the implementation at deployment without
- * touching the calls module: save, open, remove.
+ * Recording storage behind one small interface so the calls module never learns
+ * where a file lives. Selected by STORAGE_DRIVER: local disk for development,
+ * S3 or an S3-compatible bucket (Cloudflare R2) for deployment.
  */
 @Injectable()
 export class StorageService {
-  private readonly root: string;
+  private readonly driver: RecordingDriver;
 
-  constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    this.root = path.resolve(config.recordingDir);
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
+    this.driver =
+      config.storageDriver === 's3'
+        ? new S3Driver({
+            bucket: config.s3Bucket,
+            region: config.s3Region,
+            endpoint: config.s3Endpoint,
+            accessKeyId: config.s3AccessKeyId,
+            secretAccessKey: config.s3SecretAccessKey,
+          })
+        : new LocalDriver(config.recordingDir);
   }
 
-  private resolve(key: string): string {
-    const full = path.resolve(this.root, key);
-    if (full !== this.root && !full.startsWith(`${this.root}${path.sep}`)) {
-      throw new AppError(400, 'VALIDATION_FAILED', 'Invalid storage key');
-    }
-    return full;
+  get driverId(): 'local' | 's3' {
+    return this.driver.id;
   }
 
-  async save(
+  save(
     orgId: string,
     callId: string,
     extension: string,
     data: Buffer,
-  ): Promise<{
-    key: string;
-    sha256: string;
-  }> {
-    const key = `${orgId}/${callId}-${randomUUID()}.${extension}`;
-    const full = this.resolve(key);
-    await fs.mkdir(path.dirname(full), { recursive: true });
-    try {
-      await fs.writeFile(full, data, { mode: 0o600 });
-    } catch {
-      await fs.rm(full, { force: true }).catch(() => undefined);
-      throw new AppError(500, 'INTERNAL', 'The recording could not be stored');
-    }
-    const sha256 = createHash('sha256').update(data).digest('hex');
-    return { key, sha256 };
+    contentType: string,
+  ): Promise<StoredRecording> {
+    return this.driver.save(orgId, callId, extension, data, contentType);
   }
 
-  async open(key: string): Promise<{ stream: ReadStream; size: number }> {
-    const full = this.resolve(key);
-    let size: number;
-    try {
-      const stat = await fs.stat(full);
-      if (!stat.isFile()) throw new Error('not a file');
-      size = stat.size;
-    } catch {
-      throw new AppError(404, 'NOT_FOUND', 'The recording file is no longer available');
-    }
-    return { stream: createReadStream(full), size };
+  open(key: string): Promise<RecordingContent> {
+    return this.driver.open(key);
   }
 
-  async remove(key: string): Promise<void> {
-    const full = this.resolve(key);
-    await fs.rm(full, { force: true }).catch(() => undefined);
+  remove(key: string): Promise<void> {
+    return this.driver.remove(key);
+  }
+
+  /**
+   * A short-lived link the client can fetch itself. Only object storage can do
+   * this; on local disk the API keeps streaming the file.
+   */
+  playbackUrl(key: string): Promise<string | null> {
+    if (!this.driver.playbackUrl) return Promise.resolve(null);
+    return this.driver.playbackUrl(key, this.config.recordingUrlTtlSeconds);
   }
 }

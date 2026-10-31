@@ -10,20 +10,34 @@ noted where they differ.
 - **Docker is not required.** `npm run db:up` starts an embedded PostgreSQL so a machine without Docker
   still gets a working database. Docker is only needed for `docker-compose.yml`, which is described as
   unverified in [docs/phase-1-report.md](phase-1-report.md#3-implemented-but-not-verified).
+- **`docker-compose.yml` is a deployment target, not a local stack.** Both app services run with
+  `NODE_ENV=production`, so compose refuses to interpolate unless `WEB_ORIGIN` (https), `COOKIE_SECURE`
+  (true) and `NEXT_PUBLIC_API_URL` (the public API origin, baked into the web bundle _and_ used for the CSP)
+  are set in `.env`. Put a TLS-terminating proxy in front of ports 3000/3001 — the containers themselves
+  speak plain HTTP, and a plain-HTTP session is now a startup failure rather than a silent
+  downgrade of the session cookies.
 - For the Android app: **JDK 17** and the **Android SDK** with platform 36 / build-tools 36.0.0. The Gradle
   wrapper pins 8.13. A working emulator or handset on API 26+ is needed to run it.
 
 ## 2. First-time setup
 
 ```powershell
-Copy-Item .env.example .env      # then read section 3: the placeholders must stay local
+Copy-Item .env.example .env      # then fill in the blanks: section 3 lists them
 npm ci
 npm run db:setup                 # db:up -> migrate -> seed
 npm run dev                      # api on :3001, web on :3000
 ```
 
-bash: `cp .env.example .env`. `npm run db:setup` builds `@vaani/shared` first because the seed script
-imports the permission and plan definitions from it.
+bash: `cp .env.example .env`. `.env.example` deliberately contains **no** usable secret: the URLs,
+`DEV_DB_ADMIN_PASSWORD`, `DEV_DB_APP_PASSWORD`, `DEV_DB_AUTH_PASSWORD` and `JWT_SECRET` have to be written
+by whoever runs the stack, and every script fails with a named variable instead of inventing a password.
+`npm run db:setup` builds `@vaani/shared` first because the seed script imports the permission and plan
+definitions from it. Demo organizations and demo logins are only seeded when `VAANI_DEMO_PASSWORD` is set;
+without it the seed writes reference data (permissions, system roles, plans) and nothing else.
+
+The database cluster itself lives **outside this repository** — `~/VaaniData/pgdata` unless
+`DEV_DB_DATA_DIR` says otherwise — so `git clean -fdx`, a re-clone or a deleted project folder cannot touch
+the data.
 
 Open <http://localhost:3000>. The API is <http://localhost:3001/api/v1> with `GET /healthz` and
 `GET /readyz` (the latter actually queries Postgres).
@@ -32,48 +46,84 @@ Open <http://localhost:3000>. The API is <http://localhost:3001/api/v1> with `GE
 
 `.env.example` is the reference; values below are the dev defaults.
 
-| Key                                                               | Default                                       | Notes                                                                            |
-| ----------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------- |
-| `API_PORT`, `WEB_ORIGIN`, `API_ORIGIN`                            | 3001, :3000, :3001                            | `WEB_ORIGIN` is the CORS **and** CSRF Origin allow-list — exact match.           |
-| `ADMIN_DATABASE_URL`                                              | `postgres:postgres@127.0.0.1:55432/vaani_dev` | migrations + seed + test provisioning only. Never used by the API at runtime.    |
-| `DATABASE_URL` (`vaani_app`) / `AUTH_DATABASE_URL` (`vaani_auth`) | dev passwords in `.env`                       | two pools, RLS-scoped and identity-only.                                         |
-| `DEV_DB_PORT` / `DEV_DB_NAME` / `DEV_DB_TEST_NAME`                | 55432 / `vaani_dev` / `vaani_test`            | embedded cluster ports and names.                                                |
-| `JWT_SECRET`                                                      | `dev-only-…`                                  | min 32 chars. API refuses to boot in production while it contains `dev-only`.    |
-| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`              | 900, 30                                       |                                                                                  |
-| `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`                        | 8, 15                                         | lockout counters live in Postgres, so they survive restarts.                     |
-| `PASSWORD_RESET_TTL_MINUTES`, `EMAIL_VERIFICATION_TTL_HOURS`      | 30, 48                                        |                                                                                  |
-| `COOKIE_SECURE`                                                   | `false`                                       | **must be `true` in production** — nothing enforces it yet (see security.md §1). |
-| `COOKIE_DOMAIN`                                                   | empty                                         | leave empty on localhost.                                                        |
-| `TRUST_PROXY`                                                     | `false`                                       | set `true` behind one reverse proxy hop or throttling/IP-hashing are wrong.      |
-| `MAIL_TRANSPORT`                                                  | `file`                                        | `smtp` is not implemented; it logs `mail.transport_missing`.                     |
-| `MAILBOX_DIR`                                                     | `var/mailbox`                                 | git-ignored, files written `0600`.                                               |
-| `REDIS_URL`                                                       | empty                                         | parsed, **never used** (webhook delivery and jobs run in-process).               |
-| `RECORDING_DIR`                                                   | `var/recordings`                              | where consented recording files are written (`0600`). Git-ignored.               |
-| `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`           | empty                                         | all set or all blank; blank disables push and the app reports it.                |
+| Key                                                                  | Default               | Notes                                                                                                                                      |
+| -------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `API_PORT`, `WEB_ORIGIN`, `API_ORIGIN`                               | 3001, :3000, :3001    | `WEB_ORIGIN` is the CORS **and** CSRF Origin allow-list — exact match.                                                                     |
+| `ADMIN_DATABASE_URL`                                                 | none — you write it   | migrations + seed + test provisioning only. Never used by the API at runtime.                                                              |
+| `DATABASE_URL` (`vaani_app`) / `AUTH_DATABASE_URL` (`vaani_auth`)    | none — you write them | two pools, RLS-scoped and identity-only. They must carry the same passwords as the next row.                                               |
+| `DEV_DB_PORT` / `DEV_DB_NAME` / `DEV_DB_TEST_NAME`                   | 55432 / none / none   | embedded cluster port and database names. A mixed-case name is kept as written, so the URLs must match it exactly.                         |
+| `DEV_DB_DATA_DIR`                                                    | `~/VaaniData/pgdata`  | where the cluster stores its data. Outside the repository on purpose; `db:up` refuses to start a new cluster while `var/pgdata` holds one. |
+| `DEV_DB_ADMIN_USER` / `DEV_DB_ADMIN_PASSWORD`                        | `postgres` / none     | the superuser `scripts/dev-db.mjs` connects as to create databases; `ADMIN_DATABASE_URL` must use the same pair.                           |
+| `DEV_DB_APP_PASSWORD` / `DEV_DB_AUTH_PASSWORD`                       | none                  | login passwords for `vaani_app` / `vaani_auth`. `migrate.mjs` refuses to guess them.                                                       |
+| `VAANI_DEMO_PASSWORD`                                                | none                  | set it to seed the demo organizations/accounts/leads/calls; empty leaves reference data only. Never printed.                               |
+| `JWT_SECRET`                                                         | none                  | min 32 chars, generated by you. The API refuses to boot in production while it contains `dev-only`.                                        |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`                 | 900, 30               |                                                                                                                                            |
+| `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`                           | 8, 15                 | lockout counters live in Postgres, so they survive restarts.                                                                               |
+| `PASSWORD_RESET_TTL_MINUTES`, `EMAIL_VERIFICATION_TTL_HOURS`         | 30, 48                |                                                                                                                                            |
+| `COOKIE_SECURE`                                                      | `false`               | **must be `true` in production** — the API refuses to boot without it (see security.md §1).                                                |
+| `COOKIE_DOMAIN`                                                      | empty                 | leave empty on localhost.                                                                                                                  |
+| `TRUST_PROXY`                                                        | `false`               | set `true` behind one reverse proxy hop or throttling/IP-hashing are wrong.                                                                |
+| `MAIL_TRANSPORT`                                                     | `file`                | `smtp` is not implemented; it logs `mail.transport_missing`.                                                                               |
+| `MAILBOX_DIR`                                                        | `var/mailbox`         | git-ignored, files written `0600`.                                                                                                         |
+| `REDIS_URL`                                                          | empty                 | empty: one process's throttle counters, sweep by hand. Set it to share the budget across replicas and let the API schedule the sweep.      |
+| `STORAGE_DRIVER`                                                     | `local`               | `local` or `s3`. `s3` is required for more than one API replica.                                                                           |
+| `RECORDING_DIR`                                                      | `var/recordings`      | `local` driver only; consented files written `0600`. Git-ignored.                                                                          |
+| `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | empty                 | all four required when `STORAGE_DRIVER=s3`; the API refuses to boot otherwise.                                                             |
+| `S3_ENDPOINT`                                                        | empty                 | S3-compatible URL (Cloudflare R2); forces path style when set.                                                                             |
+| `RECORDING_URL_TTL_SECONDS`                                          | `300`                 | lifetime of a presigned playback link (`s3` driver only).                                                                                  |
+| `RETENTION_BATCH`                                                    | `200`                 | rows per pass for `npm run recordings:retention`; 1-1000.                                                                                  |
+| `RATE_LIMIT_PER_MINUTE`                                              | `120`                 | global per-agent budget; sign-in, public forms and call writes keep tighter per-route limits.                                              |
+| `RETENTION_CRON`                                                     | `10 2 * * *`          | 5-field cron for the queued sweep; used only when `REDIS_URL` is set.                                                                      |
+| `RETENTION_TIMEZONE`                                                 | `Asia/Kolkata`        | IANA zone the sweep cron is read in.                                                                                                       |
+| `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`              | empty                 | all set or all blank; blank disables push and the app reports it.                                                                          |
 
-`.env` is git-ignored. If you use this project for anything real, replace `JWT_SECRET` and all four
-database passwords before the first commit of a real deployment, and note that
-[docs/phase-1-report.md](phase-1-report.md) lists the placeholder secrets that are currently in
-`.env.example`.
+`.env` is git-ignored, and every secret line in `.env.example` is blank on purpose — no script falls back
+to a default, so a missing value fails loudly instead of silently using a guessable one. Keep the database
+passwords out of the repository entirely: rotate them with `ALTER ROLE`, update `.env`, and never commit a
+file that contains them.
 
 ## 4. Day-to-day commands
 
-| Command                 | What it does                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| `npm run db:up`         | start embedded PostgreSQL 17 on `DEV_DB_PORT` (initialises the cluster on first run) |
-| `npm run db:status`     | report whether it is running                                                         |
-| `npm run db:down`       | stop it (data stays in `var/pgdata`)                                                 |
-| `npm run db:migrate`    | apply pending migrations, recorded in `schema_migrations`                            |
-| `npm run db:seed`       | idempotent permissions/roles/plans + demo organizations                              |
-| `npm run db:reset`      | `migrate --reset` (drops schema `public`) then re-seed                               |
-| `npm run dev`           | API + web concurrently, shared rebuilt first                                         |
-| `npm test`              | shared (vitest) → db (vitest, needs `db:up`) → api (jest, needs `db:up`)             |
-| `npm run typecheck`     | all workspaces                                                                       |
-| `npm run build`         | shared, api, web (prints the route list)                                             |
-| `npm run format`        | prettier `--write .` — CI runs `format:check`, so format before pushing              |
-| `npm run license:check` | licence gate over `node_modules`, including scoped packages                          |
-| `npm run headers`       | add the copyright/SPDX header to any file missing it                                 |
-| `npm run verify`        | `typecheck && test && build && license:check` — the phase gate                       |
+| Command                 | What it does                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `npm run db:up`         | start the embedded PostgreSQL on `DEV_DB_PORT` (initialises the cluster on first run) |
+| `npm run db:status`     | report whether it is running                                                          |
+| `npm run db:down`       | stop it (data stays in `DEV_DB_DATA_DIR`, outside the repository)                     |
+| `npm run db:migrate`    | apply pending migrations, recorded in `schema_migrations`                             |
+| `npm run db:seed`       | idempotent permissions/roles/plans + demo organizations                               |
+| `npm run db:admin`      | create or re-password an owner account; the password comes from the environment       |
+| `npm run db:query`      | list every table with its row count, describe one, or run SQL                         |
+| `npm run db:reset`      | `migrate --reset` (drops schema `public`) then re-seed                                |
+| `npm run dev`           | API + web concurrently, shared rebuilt first                                          |
+| `npm test`              | shared (vitest) → db (vitest, needs `db:up`) → api (jest, needs `db:up`)              |
+| `npm run typecheck`     | all workspaces                                                                        |
+| `npm run build`         | shared, api, web (prints the route list)                                              |
+| `npm run format`        | prettier `--write .` — CI runs `format:check`, so format before pushing               |
+| `npm run license:check` | licence gate over `node_modules`, including scoped packages                           |
+| `npm run headers`       | add the copyright/SPDX header to any file missing it                                  |
+| `npm run verify`        | `typecheck && test && build && license:check` — the phase gate                        |
+
+### Browsing the database
+
+`npm run db:query` is the zero-setup way to read the data: no arguments lists every table with its row
+count and whether RLS is enabled on it, one bare word describes that table's columns, and anything else
+runs as SQL. It connects through `ADMIN_DATABASE_URL`, so it shows rows from **all** organizations in one
+place — exactly what the API can never do. Statements that change data are refused unless `--write` is
+passed.
+
+```bash
+npm run db:query                        # tables, row counts, rls on/off
+npm run db:query -- leads               # columns and types of one table
+npm run db:query -- "select name, phone from leads limit 20"
+npm run db:query --write -- "update leads set archived_at = now() where id = '…'"
+```
+
+For a graphical client (DBeaver, pgAdmin, TablePlus) create a PostgreSQL connection with the same
+credentials that are in `.env`: host `127.0.0.1`, port `DEV_DB_PORT` (55432 by default), database
+`DEV_DB_NAME`, user `DEV_DB_ADMIN_USER`, password `DEV_DB_ADMIN_PASSWORD`. Connect as `vaani_app` instead
+if you want to see RLS in action — an un-set `app.current_org_id` makes tenant tables return zero rows.
+Either way that password stays in `.env`; do not paste it into a saved connection file inside the
+repository.
 
 ### Android
 
@@ -96,7 +146,9 @@ If `services.gradle.org` is unreachable, the wrapper cannot download Gradle. Use
 Gradle 8.13 (`gradle :app:assembleDebug`) instead of fighting the download.
 
 Tests need a running database and always create/replace `vaani_api_test` (`setup-env.ts` refuses any name
-that is not `vaani_*_test`, and rewrites `.env` URLs to point at it — your `vaani_dev` data is untouched).
+that is not `vaani_*_test`, and rewrites `.env` URLs to point at it — the data in `DEV_DB_NAME` is
+untouched). `npm run db:query` uses `ADMIN_DATABASE_URL` from `.env`, which keeps pointing at the
+development database even while the API suite runs.
 
 ## 5. Reading email without SMTP
 
@@ -115,7 +167,12 @@ token from the newest file for the same reason.
 
 ### Seeded by `npm run db:seed` (safe to rely on)
 
-Password for every demo user: **`VaaniDemo2026!`** (printed by the seed script).
+All demo users share one password: the `VAANI_DEMO_PASSWORD` you passed while seeding. It is never stored
+in the repository, never printed by the seed script and never written into these docs.
+
+On the owner's machine the demo accounts were re-set to random values once `vaniCrm` became the real
+database, so `demo@vaani.local` no longer signs in there — use the account created by `npm run db:admin`
+(section 6) and, if you need the demo logins again, re-run the seed with a password you choose.
 
 | Sign in as          | Name          | Role                                                 |
 | ------------------- | ------------- | ---------------------------------------------------- |
@@ -127,19 +184,43 @@ Password for every demo user: **`VaaniDemo2026!`** (printed by the seed script).
 | `meera@vaani.local` | Meera Iyer    | qa_reviewer                                          |
 | `asha@vaani.local`  | Asha Verma    | **owner** of Asha Coaching                           |
 
-`demo@vaani.local` is the account to use for walkthroughs: `switch-org` lists both organizations, so it
-demonstrates multi-tenancy in one browser. There is also a pending invitation for `kabir@example.com`
+On a freshly seeded database, `demo@vaani.local` is the account to use for walkthroughs: `switch-org` lists
+both organizations, so it demonstrates multi-tenancy in one browser (on this machine its password was
+rotated, so use the owner account instead). There is also a pending invitation for `kabir@example.com`
 (agent, 7-day expiry) whose token is **not** recoverable — the seed stores only its hash, so use the
 in-app invitation flow if you need a live link.
 
-### Left over in your local `vaani_dev` from browser verification
+### Creating an owner account
 
-The local database additionally holds ad-hoc accounts created while clicking through the UI:
+```bash
+VAANI_ADMIN_PASSWORD='…' VAANI_ADMIN_NAME='Ravi Pal' npm run db:admin -- you@example.com \
+  --org meridian-realty --org asha-coaching
+```
+
+`packages/db/scripts/create-admin.mjs` reads the password from `VAANI_ADMIN_PASSWORD` only — it is never a
+command-line argument to the script, never written to a file, and never printed (the script re-derives the
+stored Argon2 hash and reports whether it verifies). Re-running it for the same email rotates the password
+and clears `locked_until` / `failed_login_count`, so it is also the recovery path for a locked account. The
+`--org` flags are required to link anything; there is no cross-organization platform role yet (`vaani_platform`
+exists in the schema but no login uses it), so an "admin" is an `owner` in each organization it is told about.
+
+The `users` row is written through `ADMIN_DATABASE_URL`, which bypasses RLS. That is the only place the API
+stack uses that connection: request traffic stays on `vaani_app` / `vaani_auth`, so an owner still reads only
+its own organizations.
+
+### Left over in the previous local `vaani_dev` from browser verification
+
+The dev database was renamed (currently `vaniCrm`, created fresh from migrations + seed), so the rows below
+are in the older `vaani_dev` cluster database rather than the active one. That database additionally held
+ad-hoc accounts created while clicking through the UI:
 `owner.phase1@vaani.test`, `agent.riya@vaani.test`, `leak.check@vaani.test`, `walker.phase1@vaani.test`,
 `agent.phase1@example.com`, organizations `Nisha Test Studio`, `Northline Estates` and
 `Walker Demo Estates`, and **one registration with a real personal email address** entered during manual
-testing. That last row is PII; it is only in your local `var/pgdata` (git-ignored) and is deliberately not
-written into this documentation.
+testing. That last row is PII; it exists only inside your local cluster data directory (outside the
+repository since the `DEV_DB_DATA_DIR` move, and never committed) and is deliberately not written into this
+documentation. Dropping the old database is the clean way to lose it:
+`npm run db:admin`-style admin connection, then `DROP DATABASE vaani_dev;` — confirm first that nothing in it
+is still needed.
 
 Phase 2 browser verification added synthetic rows to Meridian Realty: lead **Browser Test Lead**
 (`9876501234`, later assigned to Rohit) and three CSV-imported leads (`Priya Sharma`, `Rahul Verma`,
@@ -168,10 +249,15 @@ that password or delete the row as above.
 
 ## 7. Known environment quirks
 
-- **PostgreSQL version skew.** Local and CI use embedded PostgreSQL **17.10**; `docker-compose.yml` and
-  the deployment target are PostgreSQL **16**. Nothing in Phase 1–3 uses a version-specific feature
-  (migrations 0009–0013 are plain DDL), but do not conclude "it works on 16" from a green local run.
-  Pin one version before the first real deployment.
+- **PostgreSQL version skew — and where it is gated.** Local `npm run db:up` runs embedded PostgreSQL
+  **17.10**; `docker-compose.yml`, the deployment target **and CI** use PostgreSQL **16**. CI is the proof:
+  the `verify` job starts `postgres:16-alpine` as a service container and
+  [scripts/ci-db-prepare.mjs](../scripts/ci-db-prepare.mjs) fails the job outright if
+  `SHOW server_version` answers any other major version, so the 14 migrations, the 33 RLS tests and the API
+  suite all run on 16. The local cluster is deliberately **not** downgraded: a PG17 data directory cannot be
+  opened by PG16, so switching it would mean dump-and-restore and a chance of losing real rows for no extra
+  evidence. Consequence to respect: a green local run still says nothing about 16 — read the CI run instead,
+  and note that the first CI run on 16 happens with the push that introduces it.
 - **Android is emulator-tested only.** The app has not run on a physical handset or SIM. Emulator screenshots
   are displayed scaled (a 1080×2400 device shown at 900×2000), so tap coordinates read from an image are
   misleading; use `adb shell uiautomator dump` bounds for scripted taps.
@@ -180,6 +266,12 @@ that password or delete the row as above.
   Treat runtime behaviour as untested even though the builds succeed.
 - The web Dockerfile deliberately keeps `node_modules` and `.next` because `next.config.ts` does not set
   `output: 'standalone'`. Setting it would make the image much smaller.
+- **`NEXT_PUBLIC_API_URL` feeds two things.** `lib/api.ts` uses it for every browser fetch, and
+  `next.config.ts` derives `connect-src` in the CSP from the same value. It is inlined at build time, so it
+  must be set **before `next build`**, not only in the runtime environment — otherwise the built bundle
+  calls `http://localhost:3001` and the production policy blocks it. The API URL in that variable must be
+  the public origin (`https://api.example.com/api/v1`), and `COOKIE_SECURE=true` is then mandatory: the API
+  refuses to start in production without it.
 - `npm run test` must be run from the repository root; running the api workspace alone still works, but the
   db suite needs the shared build.
 - This folder **is a git repository** since 2026-10-31, with `origin` pointing at the private GitHub repo.
@@ -188,11 +280,14 @@ that password or delete the row as above.
 
 ## 8. CI
 
-[.github/workflows/ci.yml](../.github/workflows/ci.yml) has three jobs:
+[.github/workflows/ci.yml](../.github/workflows/ci.yml) has four jobs:
 
-1. `verify` — node 22, `npm ci`, `cp .env.example .env` **before** `npm run db:up` (the embedded cluster
-   reads `DEV_DB_*` at init time), typecheck, tests, `format:check`, build, licence gate, then `db:down`
-   on `if: always()`.
+1. `verify` — node 22, `npm ci`, then the job writes its **own** `.env` with throwaway values (`openssl rand`
+   for the two login roles, and a container password derived from `github.run_id`), because `.env.example`
+   deliberately carries no password at all. The database is **not** the embedded cluster: the job starts a
+   `postgres:16-alpine` service container, and `node scripts/ci-db-prepare.mjs` refuses to continue unless
+   `SHOW server_version` answers 16.x, then creates the `DEV_DB_TEST_NAME` database the RLS suite expects.
+   After that: typecheck, `npm run test` (shared → db → api), `format:check`, build, licence gate.
 2. `images` — builds both Dockerfiles on `ubuntu-latest`. Builds are verified; running the images is not.
 3. `audit` — `npm audit --audit-level=high || true`, advisory, see `DEPENDENCIES.md`.
 4. `android` — JDK 17, Android SDK 36, `:app:testDebugUnitTest`, `:app:assembleDebug`,
@@ -252,17 +347,41 @@ active team. Assignment changes require `leads.assign`.
 
 **Call-log sync reports numbers as `discarded`.** Correct behaviour, not a bug: the server inserts a call only
 when the number matches one of the **signed-in agent's own non-archived leads**. A number owned by a
-teammate, an archived lead or an unknown number is counted as discarded and never stored. Separately,
-entries with an unparseable phone, a future start time or a start older than 90 days are dropped before
-counting, so `received` can exceed the other counters; that silent bucket is a known gap.
+teammate, an archived lead or an unknown number is counted as discarded and never stored. The five counters
+are disjoint and always sum to `received`: `matched` (stored as a new call), `discarded` (number not yours),
+`duplicates` (already synced), `invalid` (start time in the future or more than 90 days old, counted with a
+`time_future`/`time_too_old` reason per entry) and `failed` (unparseable number or a rejected insert). The
+app labels the same buckets as Recorded / Discarded / Duplicates / Skipped.
 
 **Recording upload returns `422 CONSENT_REQUIRED`.** The `x-recording-consent: confirmed` header is missing.
 The app sends it only after the agent ticks the confirmation; a direct API call must send it too. `413`
 means the file is over 25 MB; `422` with a `file` field means the MIME type is not in the audio allow-list.
 
 **`GET /calls/:id/recording` returns `404` after a redeploy.** The recording row is in PostgreSQL but the
-file is on the previous replica's local disk (`RECORDING_DIR`). Local-disk storage is a Phase 3 limitation;
-move to S3/R2 before running more than one API replica.
+file was written to another replica's `RECORDING_DIR`. That is what the local driver cannot do; run
+`STORAGE_DRIVER=s3` with a bucket (AWS S3 or R2) for any deployment with more than one API process. The
+redirect target is a bucket URL, so a `403` there means the bucket policy or keys are wrong rather than the
+CRM permission check.
+
+**A `500` on recording upload with `STORAGE_DRIVER=s3`.** The API keeps the message generic on purpose
+(bucket names and signed URLs carry credentials). Check the bucket exists in `S3_REGION`, that the key has
+`s3:PutObject`, and that `S3_ENDPOINT` is the account URL for R2. The process exits at boot, rather than
+failing later, if `S3_BUCKET`/`S3_REGION`/`S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` are incomplete.
+
+**Retention sweep.** The sweep deletes recordings older than each organization's
+`data_retention_policies.recording_days`, sets `calls.recording_status = 'none'`, removes the object through
+the active driver and writes one `call.recording_retention_swept` audit row per organization. It is safe to
+re-run. With `REDIS_URL` set, the API upserts one BullMQ scheduler (`RETENTION_CRON` in
+`RETENTION_TIMEZONE`) and a worker in the same process runs it; the scheduler id is fixed, so restarting or
+running several replicas does not pile up crons. With `REDIS_URL` empty nothing is scheduled and you must
+run `npm run recordings:retention` from a host cron yourself.
+
+**Rate limits.** Every signed-in agent gets `RATE_LIMIT_PER_MINUTE` requests per minute, counted against
+their user id rather than the office IP. Tighter per-route budgets sit on top: 15/min for
+`POST /calls/sync`, 60/min for logging or editing a wrap-up, and the existing IP-based limits for sign-in
+(8/min), registration (6/min) and public forms. A rejected request returns `429` with code `RATE_LIMITED`;
+the app queues the wrap-up and retries on the next sync. With `REDIS_URL` empty the counters live in one
+process, so a second API replica counts separately — set it before scaling out.
 
 **Push is not arriving.** `PushService` returns `skipped` when `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and
 `FCM_PRIVATE_KEY` are blank. This build has no Firebase project, so no push is expected; the app says

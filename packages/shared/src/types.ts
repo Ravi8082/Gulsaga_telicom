@@ -311,18 +311,28 @@ export interface CallDetail extends CallRow {
 
 export interface CallLogSyncItem {
   index: number;
-  status: 'created' | 'duplicate' | 'discarded' | 'failed';
+  status: 'created' | 'duplicate' | 'discarded' | 'invalid' | 'failed';
   callId?: string;
   leadId?: string;
+  /** Set for `invalid`: the entry was never eligible to be matched. */
+  reason?: 'time_future' | 'time_too_old';
 }
 
 export interface CallLogSyncResult {
   received: number;
-  /** Entries whose number belongs to a lead in this organization. */
+  /** Entries stored as new call records because the number is one of this caller's own leads. */
   matched: number;
   /** Personal numbers with no matching lead. Never stored, only counted. */
   discarded: number;
+  /** Numbers already synced earlier, recognised by their device call id. */
   duplicates: number;
+  /**
+   * Entries that parsed but sat outside the sync window — a start time in the
+   * future, or older than the allowed age. Counted so that
+   * `matched + discarded + duplicates + invalid + failed = received` always holds;
+   * the five buckets are disjoint.
+   */
+  invalid: number;
   failed: number;
   items: CallLogSyncItem[];
 }

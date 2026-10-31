@@ -73,10 +73,6 @@ class SessionStore(context: Context) {
         prefs.edit().putString(KEY_PUSH_TOKEN, token).apply()
     }
 
-    fun clearPushToken() {
-        prefs.edit().remove(KEY_PUSH_TOKEN).apply()
-    }
-
     fun lastCallLogSyncMillis(): Long = prefs.getLong(KEY_CALL_LOG_SYNC_AT, 0L)
 
     fun saveLastCallLogSyncMillis(value: Long) {

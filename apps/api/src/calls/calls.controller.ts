@@ -17,6 +17,7 @@ import {
   Res,
   StreamableFile,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import {
   PERMISSIONS,
@@ -44,6 +45,13 @@ const CALL_VIEW_PERMISSIONS = [
   PERMISSIONS.CALLS_VIEW_ALL,
 ] as const;
 
+/**
+ * Per-agent budgets, on top of the global limit. A handset syncs every six hours, so 15/min only
+ * a runaway loop can reach; 60/min for wrap-ups leaves room to flush a day's queue after an outage.
+ */
+const CALL_SYNC_LIMIT_PER_MINUTE = 15;
+const CALL_WRITE_LIMIT_PER_MINUTE = 60;
+
 @Controller('calls')
 @RequireAnyPermissions(...CALL_VIEW_PERMISSIONS)
 export class CallsController {
@@ -67,6 +75,7 @@ export class CallsController {
 
   @Post()
   @HttpCode(201)
+  @Throttle({ default: { limit: CALL_WRITE_LIMIT_PER_MINUTE, ttl: 60_000 } })
   @RequirePermissions(PERMISSIONS.CALLS_LOG)
   create(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
@@ -78,6 +87,7 @@ export class CallsController {
 
   @Patch(':id')
   @HttpCode(200)
+  @Throttle({ default: { limit: CALL_WRITE_LIMIT_PER_MINUTE, ttl: 60_000 } })
   @RequirePermissions(PERMISSIONS.CALLS_LOG)
   update(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
@@ -90,6 +100,7 @@ export class CallsController {
 
   @Post('sync')
   @HttpCode(200)
+  @Throttle({ default: { limit: CALL_SYNC_LIMIT_PER_MINUTE, ttl: 60_000 } })
   @RequirePermissions(PERMISSIONS.CALLS_LOG)
   sync(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
@@ -120,11 +131,17 @@ export class CallsController {
     @Param('id', ParseUUIDPipe) callId: string,
     @Req() req: AuthedRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<StreamableFile> {
-    const file = await this.calls.openRecording(auth, callId, req);
+  ): Promise<StreamableFile | void> {
+    const file = await this.calls.playRecording(auth, callId, req);
+    if (file.kind === 'url') {
+      // The bucket serves the bytes; this response only carries the pointer.
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.redirect(307, file.url);
+      return;
+    }
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader('Content-Length', String(file.size));
-    res.setHeader('Content-Disposition', `inline; filename="call-${file.callId}"`);
+    res.setHeader('Content-Disposition', `inline; filename="call-${callId}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     return new StreamableFile(file.stream);
   }

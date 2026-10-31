@@ -8,8 +8,10 @@
 #   docker compose up --build          # postgres + redis + api + web
 #   docker compose run --rm api node packages/db/scripts/migrate.mjs
 #
-# Never commit this file's secrets: everything below reads from .env, and the
-# passwords are placeholders for local use only.
+# Never commit secrets: every password below is read from the environment (compose loads .env
+# automatically) and the `:?` markers make the command fail immediately when one is missing,
+# instead of falling back to a guessable default. URL-encode '@', ':' and ',' inside a password
+# that appears in a connection string ("ex@mpl3,xy" -> "ex%40mpl3%2Cxy").
 
 name: vaani-crm
 
@@ -17,23 +19,23 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${DEV_DB_ADMIN_PASSWORD:-postgres}
-      POSTGRES_DB: ${DEV_DB_NAME:-vaani_dev}
+      POSTGRES_USER: ${DEV_DB_ADMIN_USER:?set DEV_DB_ADMIN_USER in .env}
+      POSTGRES_PASSWORD: ${DEV_DB_ADMIN_PASSWORD:?set DEV_DB_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: ${DEV_DB_NAME:?set DEV_DB_NAME in .env}
     ports:
       - '${DEV_DB_PORT:-5432}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      test: ['CMD-SHELL', 'pg_isready -U "$POSTGRES_USER"']
       interval: 5s
       timeout: 3s
       retries: 20
 
   redis:
     image: redis:7-alpine
-    # Phase 1 runs background work in-process; REDIS_URL is empty by default.
-    # This service exists so the Phase 2 BullMQ worker has its broker ready.
+    # Used once REDIS_URL points here: one shared rate-limit budget across API replicas, and the
+    # BullMQ schedule that runs the recording sweep. Empty REDIS_URL keeps both in-process/manual.
     ports:
       - '6379:6379'
     healthcheck:
@@ -49,20 +51,29 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       API_PORT: 3001
-      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      # NODE_ENV is production here, so the API will not boot unless WEB_ORIGIN is https and
+      # COOKIE_SECURE is true. Both are required rather than defaulted, so a stack cannot come up
+      # with session cookies travelling over plain HTTP.
+      WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN in .env - must use https}
       TRUST_PROXY: ${TRUST_PROXY:-false}
-      ADMIN_DATABASE_URL: postgres://postgres:${DEV_DB_ADMIN_PASSWORD:-postgres}@postgres:5432/${DEV_DB_NAME:-vaani_dev}
-      DATABASE_URL: postgres://vaani_app:${DEV_DB_APP_PASSWORD:-dev_app_password}@postgres:5432/${DEV_DB_NAME:-vaani_dev}
-      AUTH_DATABASE_URL: postgres://vaani_auth:${DEV_DB_AUTH_PASSWORD:-dev_auth_password}@postgres:5432/${DEV_DB_NAME:-vaani_dev}
+      ADMIN_DATABASE_URL: 'postgres://${DEV_DB_ADMIN_USER:?set DEV_DB_ADMIN_USER in .env}:${DEV_DB_ADMIN_PASSWORD:?set DEV_DB_ADMIN_PASSWORD in .env}@postgres:5432/${DEV_DB_NAME:?set DEV_DB_NAME in .env}'
+      DATABASE_URL: 'postgres://vaani_app:${DEV_DB_APP_PASSWORD:?set DEV_DB_APP_PASSWORD in .env}@postgres:5432/${DEV_DB_NAME:?set DEV_DB_NAME in .env}'
+      AUTH_DATABASE_URL: 'postgres://vaani_auth:${DEV_DB_AUTH_PASSWORD:?set DEV_DB_AUTH_PASSWORD in .env}@postgres:5432/${DEV_DB_NAME:?set DEV_DB_NAME in .env}'
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a unique 32+ character value}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true in .env - production needs secure session cookies}
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-file}
       MAIL_FROM: ${MAIL_FROM:-Vaani CRM <no-reply@vaani.local>}
       MAILBOX_DIR: var/mailbox
-      REDIS_URL: ${REDIS_URL:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      RETENTION_CRON: '${RETENTION_CRON:-10 2 * * *}'
+      RETENTION_TIMEZONE: ${RETENTION_TIMEZONE:-Asia/Kolkata}
+      RETENTION_BATCH: ${RETENTION_BATCH:-200}
     ports:
       - '3001:3001'
     volumes:
@@ -72,12 +83,16 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL in .env - the origin the browser calls}
     depends_on:
       - api
     environment:
       NODE_ENV: production
       API_ORIGIN: http://api:3001
-      WEB_ORIGIN: http://localhost:3000
+      WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN in .env - must use https}
+      # read by next.config.ts when the server starts, so the CSP matches the value baked into the bundle
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL in .env - the origin the browser calls}
     ports:
       - '3000:3000'
 

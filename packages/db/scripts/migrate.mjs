@@ -73,8 +73,18 @@ export async function applyMigrations(
  */
 export async function provisionRoles(client, env = process.env, log = console.log) {
   if (env.NODE_ENV === 'production') return;
-  const appPassword = env.DEV_DB_APP_PASSWORD ?? 'dev_app_password';
-  const authPassword = env.DEV_DB_AUTH_PASSWORD ?? 'dev_auth_password';
+  const appPassword = env.DEV_DB_APP_PASSWORD ?? '';
+  const authPassword = env.DEV_DB_AUTH_PASSWORD ?? '';
+  // Refusing to guess matters: an invented password would be written into the cluster while
+  // DATABASE_URL still carried the old one, and the failure would surface as a mysterious
+  // "password authentication failed" later on.
+  if (appPassword.length < 8 || authPassword.length < 8) {
+    throw new Error(
+      'DEV_DB_APP_PASSWORD and DEV_DB_AUTH_PASSWORD must be set to at least 8 characters each ' +
+        '(they are the login passwords for vaani_app and vaani_auth, and DATABASE_URL / ' +
+        'AUTH_DATABASE_URL have to use the same values).',
+    );
+  }
   for (const [role, password] of [
     ['vaani_app', appPassword],
     ['vaani_auth', authPassword],

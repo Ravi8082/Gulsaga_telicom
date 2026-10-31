@@ -49,20 +49,25 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vaani.crm.data.ActiveCallStore
 import com.vaani.crm.data.AppContainer
+import com.vaani.crm.data.CallDetail
 import com.vaani.crm.data.MyDayDashboard
 import com.vaani.crm.data.MyDayQueueItem
 import com.vaani.crm.data.SyncSnapshot
+import com.vaani.crm.data.UpdateCallRequest
 import com.vaani.crm.data.formatAgo
+import com.vaani.crm.data.formatDay
 import com.vaani.crm.data.formatDuration
 import com.vaani.crm.data.formatHeaderDate
 import com.vaani.crm.data.formatTime
 import com.vaani.crm.data.isoFromMillis
+import com.vaani.crm.data.isoNow
 import com.vaani.crm.data.zoneOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.ZoneId
 
 class MyDayViewModel(private val container: AppContainer) : ViewModel() {
@@ -85,6 +90,18 @@ class MyDayViewModel(private val container: AppContainer) : ViewModel() {
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
+    private val _calls = MutableStateFlow<List<CallDetail>>(emptyList())
+    val calls: StateFlow<List<CallDetail>> = _calls.asStateFlow()
+
+    private val _editingCall = MutableStateFlow<CallDetail?>(null)
+    val editingCall: StateFlow<CallDetail?> = _editingCall.asStateFlow()
+
+    private val _editBusy = MutableStateFlow(false)
+    val editBusy: StateFlow<Boolean> = _editBusy.asStateFlow()
+
+    private val _editError = MutableStateFlow<String?>(null)
+    val editError: StateFlow<String?> = _editError.asStateFlow()
+
     val wrapUp = WrapUpController(container)
 
     init {
@@ -95,7 +112,9 @@ class MyDayViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             _refreshing.value = true
             try {
-                _dashboard.value = Loadable.Ready(container.api.myDay())
+                val data = container.api.myDay()
+                _dashboard.value = Loadable.Ready(data)
+                loadLoggedCalls(data)
                 // After a successful load the network is known to work, so retry anything queued offline.
                 if (container.pendingWrapUps.count() > 0) {
                     val flush = container.wrapUpSender.flush()
@@ -110,6 +129,57 @@ class MyDayViewModel(private val container: AppContainer) : ViewModel() {
                 _sync.value = container.syncStatus.read()
                 _pendingWrapUps.value = container.pendingWrapUps.count()
                 _activeCall.value = container.activeCalls.current()
+            }
+        }
+    }
+
+    /** A failed call list must not break the queue, so this one swallows its own errors. */
+    private suspend fun loadLoggedCalls(data: MyDayDashboard) {
+        val zone = zoneOf(data.timezone)
+        val startOfToday = LocalDate.now(zone).atStartOfDay(zone).toInstant().toString()
+        try {
+            _calls.value = container.api.calls(from = startOfToday, to = isoNow()).items
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            _calls.value = emptyList()
+        }
+    }
+
+    fun openCallEdit(call: CallDetail) {
+        _editError.value = null
+        _editingCall.value = call
+    }
+
+    fun dismissCallEdit() {
+        _editingCall.value = null
+        _editError.value = null
+    }
+
+    fun saveCallEdit(draft: CallEditDraft) {
+        val call = _editingCall.value ?: return
+        if (_editBusy.value) return
+        viewModelScope.launch {
+            _editBusy.value = true
+            try {
+                val saved = container.api.updateCall(
+                    callId = call.id,
+                    input = UpdateCallRequest(
+                        outcome = draft.outcome,
+                        disposition = draft.disposition ?: "",
+                        notes = draft.notes ?: "",
+                        nextFollowUpAt = draft.nextFollowUpAt,
+                    ),
+                )
+                _calls.value = _calls.value.map { if (it.id == saved.id) saved else it }
+                _editingCall.value = null
+                _dashboard.value = Loadable.Ready(container.api.myDay())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                _editError.value = error.describe()
+            } finally {
+                _editBusy.value = false
             }
         }
     }
@@ -192,7 +262,9 @@ class MyDayViewModel(private val container: AppContainer) : ViewModel() {
                         matched = outcome.matched,
                         discarded = outcome.discarded,
                         duplicates = outcome.duplicates,
-                        failed = outcome.failed + flush.discarded,
+                        invalid = outcome.invalid,
+                        failed = outcome.failed,
+                        discardedWrapUps = flush.discarded,
                         pendingWrapUps = container.pendingWrapUps.count(),
                         error = outcome.error,
                     ),
@@ -219,6 +291,10 @@ fun MyDayScreen(container: AppContainer, onOpenLead: (String) -> Unit) {
     val syncing by vm.syncing.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val wrapUp by vm.wrapUp.state.collectAsStateWithLifecycle()
+    val calls by vm.calls.collectAsStateWithLifecycle()
+    val editingCall by vm.editingCall.collectAsStateWithLifecycle()
+    val editBusy by vm.editBusy.collectAsStateWithLifecycle()
+    val editError by vm.editError.collectAsStateWithLifecycle()
 
     val me = container.session.me()
     val zone = remember(me?.user?.timezone) { zoneOf(me?.user?.timezone) }
@@ -331,6 +407,8 @@ fun MyDayScreen(container: AppContainer, onOpenLead: (String) -> Unit) {
             }
         }
 
+        LoggedCallsCard(calls = calls, zone = zone, onEdit = vm::openCallEdit)
+
         SyncCard(
             snapshot = sync,
             pendingWrapUps = pendingWrapUps,
@@ -363,6 +441,18 @@ fun MyDayScreen(container: AppContainer, onOpenLead: (String) -> Unit) {
             onDismiss = vm::dismissWrapUp,
             onSubmit = vm::submitWrapUp,
             onAttachRecording = vm::attachRecording,
+        )
+    }
+
+    val editing = editingCall
+    if (editing != null) {
+        CallEditSheet(
+            call = editing,
+            zone = zone,
+            busy = editBusy,
+            error = editError,
+            onDismiss = vm::dismissCallEdit,
+            onSave = vm::saveCallEdit,
         )
     }
 }
@@ -502,14 +592,31 @@ private fun SyncCard(
         if (snapshot != null) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Received ${snapshot.received} · Matched ${snapshot.matched} · " +
-                    "Discarded ${snapshot.discarded} · Duplicates ${snapshot.duplicates}",
+                "Received ${snapshot.received} · Recorded ${snapshot.matched} · " +
+                    "Discarded ${snapshot.discarded} · Duplicates ${snapshot.duplicates} · " +
+                    "Skipped ${snapshot.invalid}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (snapshot.invalid > 0) {
+                Text(
+                    "Skipped calls started in the future or more than 90 days ago, " +
+                        "so they were not stored.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (snapshot.failed > 0) {
                 Text(
-                    "${snapshot.failed} could not be sent and will retry.",
+                    "${snapshot.failed} could not be stored and will not be sent again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (snapshot.discardedWrapUps > 0) {
+                Text(
+                    "${snapshot.discardedWrapUps} wrap-up${if (snapshot.discardedWrapUps == 1) "" else "s"} " +
+                        "were rejected and dropped. Write the note into the lead instead.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -540,6 +647,70 @@ private fun SyncCard(
             )
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onGrantAccess) { Text("Allow call-log access") }
+        }
+    }
+}
+
+/** Calls logged today through the app or the device call log, newest first. */
+@Composable
+private fun LoggedCallsCard(
+    calls: List<CallDetail>,
+    zone: ZoneId,
+    onEdit: (CallDetail) -> Unit,
+) {
+    if (calls.isEmpty()) return
+    VaaniCard {
+        SectionHeading(
+            title = "Recent logged calls",
+            subtitle = "Tap a call to correct its outcome, notes or next follow-up.",
+        )
+        Spacer(Modifier.height(8.dp))
+        calls.forEach { call ->
+            LoggedCallRow(call = call, zone = zone, onEdit = { onEdit(call) })
+        }
+    }
+}
+
+@Composable
+private fun LoggedCallRow(
+    call: CallDetail,
+    zone: ZoneId,
+    onEdit: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.clickable(onClick = onEdit).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    call.leadName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${outcomeLabel(call.outcome)} · ${formatDay(call.startedAt, zone)} " +
+                        "· ${formatDuration(call.durationSeconds.toLong())}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!call.notes.isNullOrBlank()) {
+                    Text(
+                        call.notes.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("Edit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

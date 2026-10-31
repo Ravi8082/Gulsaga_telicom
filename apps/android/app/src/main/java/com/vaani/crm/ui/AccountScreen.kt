@@ -152,8 +152,9 @@ fun AccountScreen(container: AppContainer) {
             Spacer(Modifier.height(8.dp))
             if (snapshot != null) {
                 Text(
-                    "Received ${snapshot.received} · Matched ${snapshot.matched} · " +
-                        "Discarded ${snapshot.discarded} · Duplicates ${snapshot.duplicates}",
+                    "Received ${snapshot.received} · Recorded ${snapshot.matched} · " +
+                        "Discarded ${snapshot.discarded} · Duplicates ${snapshot.duplicates} · " +
+                        "Skipped ${snapshot.invalid}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

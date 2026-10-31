@@ -11,14 +11,14 @@ so nobody mistakes a folder for a capability.
 
 npm workspaces, strict TypeScript everywhere, no framework-generated ORM artefacts.
 
-| Workspace         | Name            | Purpose                                                                                                                                                                          |
-| ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`        | `@vaani/api`    | NestJS 11 HTTP API. Auth, organisations, members, invitations, audit log, public forms, leads, pipelines, CSV imports, webhooks, calls, recordings, dashboards, devices, health. |
-| `apps/web`        | `@vaani/web`    | Next.js 15 App Router. Public site, auth and onboarding, app shell, leads, pipeline, import, My Day, Team, Operations.                                                           |
-| `apps/android`    | `com.vaani.crm` | Native Kotlin/Compose agent app: My Day, one-tap dial, wrap-up, call-log sync, recording upload, Team, Operations.                                                               |
-| `packages/shared` | `@vaani/shared` | Zod schemas, permission matrix, plan catalogue, Indian phone normalisation, call constants, copy constants. Browser + server + Android contract.                                 |
-| `packages/db`     | `@vaani/db`     | SQL migrations, migrate/seed scripts, RLS tests.                                                                                                                                 |
-| `scripts/`        | —               | `dev-db.mjs` (embedded PostgreSQL), `check-licenses.mjs` (licence gate), `add-headers.mjs` (copyright headers).                                                                  |
+| Workspace         | Name            | Purpose                                                                                                                                                                                                                                    |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/api`        | `@vaani/api`    | NestJS 11 HTTP API. Auth, organisations, members, invitations, audit log, public forms, leads, pipelines, CSV imports, webhooks, calls, recordings, dashboards, devices, health.                                                           |
+| `apps/web`        | `@vaani/web`    | Next.js 15 App Router. Public site, auth and onboarding, app shell, leads, pipeline, import, My Day, Team, Operations.                                                                                                                     |
+| `apps/android`    | `com.vaani.crm` | Native Kotlin/Compose agent app: My Day, one-tap dial, wrap-up, call-log sync, recording upload, Team, Operations.                                                                                                                         |
+| `packages/shared` | `@vaani/shared` | Zod schemas, permission matrix, plan catalogue, Indian phone normalisation, call constants, copy constants. Browser + server + Android contract.                                                                                           |
+| `packages/db`     | `@vaani/db`     | SQL migrations, migrate/seed scripts, RLS tests.                                                                                                                                                                                           |
+| `scripts/`        | —               | `dev-db.mjs` (embedded PostgreSQL), `db-query.mjs` (`npm run db:query`, table browser over `ADMIN_DATABASE_URL`), `ci-db-prepare.mjs` (CI PostgreSQL 16 gate), `check-licenses.mjs` (licence gate), `add-headers.mjs` (copyright headers). |
 
 `apps/api` runs with a global prefix of `api/v1` ([main.ts:34](../apps/api/src/main.ts#L34)). There is
 no REST resource outside that prefix except the two health endpoints, which are also under it
@@ -29,8 +29,8 @@ no REST resource outside that prefix except the two health endpoints, which are 
 ```
 Request
   └─ RequestContextMiddleware        assigns requestId, emits the single "request" log line on finish
-      └─ ThrottlerGuard              default 120 req/min, overridden per route
-          └─ AuthGuard               verifies the vaani_at cookie JWT or an Authorization: Bearer token
+      └─ AuthGuard                   verifies the vaani_at cookie JWT or an Authorization: Bearer token
+          └─ AppThrottlerGuard       RATE_LIMIT_PER_MINUTE per signed-in agent (IP until there is one), per-route overrides
               └─ PermissionsGuard    @RequirePermissions(...) all-of, @RequireAnyPermissions(...) any-of
                   └─ CsrfGuard       Origin allow-list, then double-submit token for cookie mutations
                       └─ ZodValidationPipe   parses the body with a @vaani/shared schema
@@ -50,7 +50,7 @@ Guard order is declared in [app.module.ts:32-38](../apps/api/src/app.module.ts#L
 
 ## 3. Data model
 
-26 tables across 13 migrations in [packages/db/migrations](../packages/db/migrations).
+26 tables across 14 migrations in [packages/db/migrations](../packages/db/migrations).
 
 | Group    | Tables                                                                                                                                 |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,7 +91,26 @@ a missed application check cannot attach a call to another tenant's lead. `call_
 `device_push_tokens` carry the same organization column and policy. The call-log sync path deliberately
 never writes a row for a number that does not match one of the caller's own leads — the API counts it as
 `discarded` and the number is not placed in the audit metadata, the request log or the database
-([calls.service.ts:400-520](../apps/api/src/calls/calls.service.ts#L400-L520)).
+([calls.service.ts:400-540](../apps/api/src/calls/calls.service.ts#L400-L540)). Every entry lands in exactly
+one of the five counters, so `matched + discarded + duplicates + invalid + failed = received`; `invalid` is
+an entry whose start time is in the future or older than the 90-day window, reported per entry with a
+`time_future`/`time_too_old` reason.
+
+### Recording storage
+
+`StorageService` picks one `RecordingDriver` from `STORAGE_DRIVER`. `local` writes under `RECORDING_DIR`
+with mode `0600` and streams playback through Node; `s3` writes the same key shape
+(`<org>/<call>-<uuid>.<ext>`) into a bucket and hands the client a presigned `GET` that expires after
+`RECORDING_URL_TTL_SECONDS`, so bandwidth does not pass through the API. Both drivers are behind the same
+three methods, so the calls module does not know which is live
+([storage.service.ts](../apps/api/src/storage/storage.service.ts)).
+
+Retention is a scheduled sweep, not a request path. Migration 0014 adds
+`recordings_delete_expired(batch)` — a `SECURITY DEFINER` function, executable only by `vaani_app`, that
+deletes recordings older than their own organization's `data_retention_policies.recording_days`, resets
+`calls.recording_status`, and returns the storage keys so the driver can delete the files. Rows go first on
+purpose: an object that outlives its row is unreachable, whereas a row that outlives its object is a promise
+the player cannot keep. `npm run recordings:retention` runs it from a host cron.
 
 ### Database roles
 
@@ -204,10 +223,15 @@ host plus `localhost`/`127.0.0.1` in the debug manifest.
 - **Wrap-up.** Outcome, disposition, notes and next follow-up are queued as a `PendingWrapUp` with a stable
   `clientCallId` (`android-<uuid>`). A successful POST clears it; an `IOException`, `5xx` or `429` keeps it
   and shows "N wrap-ups waiting"; a `4xx` payload is dropped rather than retried forever.
+- **Wrap-up editing.** My Day lists the agent's own calls logged today (`GET /calls?from&to&sort=recent`)
+  and each row opens `CallEditSheet`, which PATCHes outcome, disposition, notes and next follow-up. The
+  sheet always sends all four keys, so a cleared note arrives as `""` and a removed reminder as `null`;
+  duration is not editable there because the device call log owns it.
 - **Call-log sync.** `CallLogScanner` reads `CallLog.Calls` under `READ_CALL_LOG` for the window since the
   last sync (the first sync looks back 30 days, later runs overlap by one day) and sends those entries.
   Matching happens **on the server**, against the caller's leads: anything else is counted as discarded
-  and never stored. De-duplication is the server's `client_call_id` unique index.
+  and never stored. De-duplication is the server's `client_call_id` unique index. My Day and Account show
+  the server's disjoint counters (Recorded, Discarded, Duplicates, Skipped, failed) and the last sync time.
 - **Work.** `CallLogSyncWorker` runs periodically (6 h) and one-time with a network constraint. My Day also
   flushes pending wrap-ups after a successful load and on "Sync now".
 - **Push.** `PushRegistrar` registers an FCM token when Firebase is configured; without
@@ -244,12 +268,18 @@ now have endpoints; the rest are reserved names so Phase 4 does not invent a par
 ## 7. Tooling and environment
 
 - `npm run db:up` starts an **embedded PostgreSQL 17.10** on `DEV_DB_PORT` (default 55432) so a machine
-  without Docker can still run everything ([scripts/dev-db.mjs](../scripts/dev-db.mjs)). Deployment
-  targets `postgres:16-alpine`. That version skew is documented in
-  [docs/runbook.md](runbook.md); nothing in Phase 1 or Phase 2 uses a PG16-only or PG17-only feature.
+  without Docker can still run everything ([scripts/dev-db.mjs](../scripts/dev-db.mjs)). Its data directory
+  is `DEV_DB_DATA_DIR` (`~/VaaniData/pgdata` by default) — deliberately outside the repository, so deleting
+  or re-cloning the project cannot destroy the databases. Deployment targets `postgres:16-alpine`, and CI
+  runs the migration, RLS and API gates against a real `postgres:16-alpine` service container that
+  [scripts/ci-db-prepare.mjs](../scripts/ci-db-prepare.mjs) refuses to accept at any other major version.
+  The local cluster is not downgraded to 16 because a PG17 data directory cannot be opened by PG16 — the
+  version proof belongs in CI, not in a risky migration of a developer's data.
 - `packages/db/scripts/migrate.mjs` applies migrations in filename order inside a transaction and records
   them in a `schema_migrations` table; `--reset` drops and re-applies. `seed.mjs` is idempotent
-  (`ON CONFLICT`) and refuses to insert demo data when `NODE_ENV=production` unless `--demo` is passed.
+  (`ON CONFLICT`); reference data always seeds, demo data only when `VAANI_DEMO_PASSWORD` is set and
+  `NODE_ENV` is not production (`--demo` overrides the latter). No password has a fallback anywhere:
+  `db:up` needs `DEV_DB_ADMIN_PASSWORD` and migrations need `DEV_DB_APP_PASSWORD` / `DEV_DB_AUTH_PASSWORD`.
 - The licence gate ([scripts/check-licenses.mjs](../scripts/check-licenses.mjs)) walks `node_modules`
   including scoped folders, allows MIT/ISC/BSD-2/BSD-3/0BSD/Apache-2.0/OFL-1.1, and fails otherwise
   unless a matching entry in [license-exceptions.json](../license-exceptions.json) declares `devOnly`
@@ -264,13 +294,23 @@ now have endpoints; the rest are reserved names so Phase 4 does not invent a par
 ## 8. Not built yet (Phase 4+)
 
 No AI transcription/scoring/QA, no WhatsApp or email conversations, no tasks/reminders as first-class
-records, no lead export, no API keys, no data export/delete or retention jobs, no billing checkout, no
-S3/R2 uploads (recordings are written to local disk), no Redis/BullMQ worker (webhook delivery and jobs run
-in-process, best effort), no real SMTP transport, no 2FA/SSO, no push delivery configuration (the API stores
-FCM tokens but no Firebase project exists), and no Android on-device call recording.
+records, no lead export, no API keys, no data export or right-to-erasure workflow, no billing checkout,
+no real SMTP transport, no 2FA/SSO, no push delivery configuration (the API stores
+FCM tokens but no Firebase project exists), and no Android on-device call recording. Webhook delivery is still
+in-process and best effort.
+
+Recordings moved out of that list in Phase 4A: `STORAGE_DRIVER=s3` puts them in an S3-compatible bucket
+(AWS S3 or Cloudflare R2), playback can be a short signed URL, and `npm run recordings:retention` purges
+files past each organization's `data_retention_policies.recording_days`. `local` remains the default driver.
 
 Webhook endpoints can be created, listed and deleted through the API, but there is **no web UI** for them and
 no endpoint that lists `webhook_deliveries`; the delivery table is read directly in SQL today. There is no
 retry queue, no signature rotation and no automatic disabling after repeated failures.
 
-`REDIS_URL` is parsed by the config module and never used.
+`REDIS_URL` is opt-in and switches on two things that stay inert while it is empty: the throttle counters move
+from this process to Redis ([redis.ts](../apps/api/src/common/redis.ts), so replicas share one budget), and the
+recording sweep becomes a BullMQ job scheduler plus worker inside the API process
+([retention.queue.ts](../apps/api/src/queue/retention.queue.ts)), upserted under the fixed id
+`retention-sweep` so restarts and extra replicas cannot stack crons. `npm run recordings:retention` remains
+the manual path and the only one that works without Redis. Only one queue exists today; webhook retries and
+imports are still in-process.

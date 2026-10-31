@@ -1,13 +1,14 @@
 // Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 //
-// Manages a local, self-contained PostgreSQL 17 for machines without Docker.
+// Manages a local, self-contained PostgreSQL for machines without Docker.
 // Production and CI use the Compose service (postgres:16); this script exists so
 // migrations, RLS tests and the API can be verified locally.
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import EmbeddedPostgres from 'embedded-postgres';
@@ -16,26 +17,66 @@ import pg from 'pg';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const varDir = path.join(root, 'var');
-const dataDir = path.join(varDir, 'pgdata');
-const pidFile = path.join(varDir, 'dev-db.pid');
-const logFile = path.join(varDir, 'dev-db.log');
 
 try {
   process.loadEnvFile(path.join(root, '.env'));
 } catch {
-  // .env is optional; defaults below keep local setup working.
+  // .env is optional; the cluster can also be configured through the real environment.
 }
+
+// The cluster lives outside the repository on purpose: `git clean`, a deleted project folder or a
+// re-clone must never be able to take customer data with it. DEV_DB_DATA_DIR overrides the location.
+const dataDir = process.env.DEV_DB_DATA_DIR
+  ? path.resolve(process.env.DEV_DB_DATA_DIR)
+  : path.join(os.homedir(), 'VaaniData', 'pgdata');
+// Versions before this moved the cluster to var/pgdata, inside the repository.
+const legacyDataDir = path.join(varDir, 'pgdata');
+const pidFile = path.join(varDir, 'dev-db.pid');
+const logFile = path.join(varDir, 'dev-db.log');
 
 const port = Number(process.env.DEV_DB_PORT ?? 55432);
 const databases = [
   process.env.DEV_DB_NAME ?? 'vaani_dev',
   process.env.DEV_DB_TEST_NAME ?? 'vaani_test',
 ];
-const adminUser = 'postgres';
-const adminPassword = process.env.DEV_DB_ADMIN_PASSWORD ?? 'postgres';
+const adminUser = process.env.DEV_DB_ADMIN_USER ?? 'postgres';
+// Deliberately not defaulted: this account owns every local database, so the password is only ever
+// read from the environment. The first `db:up` uses it for initdb.
+const adminPassword = process.env.DEV_DB_ADMIN_PASSWORD ?? '';
+
+function requireAdminPassword() {
+  if (adminPassword.length > 0) return;
+  console.error(
+    [
+      'DEV_DB_ADMIN_PASSWORD is unset.',
+      `Set it in ${path.join(root, '.env')} (choose your own value), and point ADMIN_DATABASE_URL at`,
+      `postgres://${adminUser}:<the same value>@127.0.0.1:${port}/<database>.`,
+    ].join('\n'),
+  );
+  process.exit(1);
+}
 
 function ensureDirs() {
   fs.mkdirSync(varDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+  // Starting a brand-new cluster while the old in-repo one still holds the data would make the
+  // database look deleted, so the move has to happen first.
+  if (
+    !fs.existsSync(path.join(dataDir, 'PG_VERSION')) &&
+    fs.existsSync(path.join(legacyDataDir, 'PG_VERSION'))
+  ) {
+    console.error(
+      [
+        `the cluster is still in the repository at ${path.relative(root, legacyDataDir)},`,
+        `but this script expects it in ${dataDir}.`,
+        '',
+        'npm run db:down, then move the folder (nothing is copied or deleted by this script):',
+        `  mv "${legacyDataDir}" "${dataDir}"`,
+        `or pick another location with DEV_DB_DATA_DIR in ${path.join(root, '.env')}.`,
+      ].join('\n'),
+    );
+    process.exit(1);
+  }
 }
 
 function readPid() {
@@ -100,10 +141,12 @@ async function ensureDatabases() {
   await client.connect();
   try {
     for (const name of databases) {
-      if (!/^[a-z0-9_]+$/.test(name)) throw new Error(`Unsafe database name: ${name}`);
+      // Mixed case is allowed (e.g. "vaniCrm") but has to be quoted, since PostgreSQL folds
+      // an unquoted identifier to lower case.
+      if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`Unsafe database name: ${name}`);
       const existing = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
       if (existing.rowCount === 0) {
-        await client.query(`CREATE DATABASE ${name}`);
+        await client.query(`CREATE DATABASE "${name}"`);
         console.log(`created database ${name}`);
       }
     }
@@ -224,6 +267,7 @@ function portInUse() {
 }
 
 const command = process.argv[2] ?? 'status';
+if (command === 'up' || command === 'status' || command === '__serve') requireAdminPassword();
 if (command === 'up') {
   if (await portInUse()) {
     if (await canConnect()) {

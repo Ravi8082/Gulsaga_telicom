@@ -31,11 +31,14 @@
     "db:reset": "node packages/db/scripts/migrate.mjs --reset && npm run db:seed",
     "migrate": "node packages/db/scripts/migrate.mjs",
     "seed": "node packages/db/scripts/seed.mjs",
+    "recordings:retention": "npm run retention -w @vaani/api",
     "license:check": "node scripts/check-licenses.mjs",
     "headers": "node scripts/add-headers.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "npm run typecheck && npm test && npm run build && npm run license:check"
+    "verify": "npm run typecheck && npm test && npm run build && npm run license:check",
+    "db:admin": "node packages/db/scripts/create-admin.mjs",
+    "db:query": "node scripts/db-query.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.6",

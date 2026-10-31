@@ -52,6 +52,14 @@ internal fun createCallBody(input: CreateCallRequest): String = buildJsonObject 
     put("nextFollowUpAt", input.nextFollowUpAt?.let(::JsonPrimitive) ?: JsonNull)
 }.toString()
 
+/** The edit sheet always sends every field, so a cleared note or follow-up reaches the server as blank. */
+internal fun updateCallBody(input: UpdateCallRequest): String = buildJsonObject {
+    put("outcome", input.outcome)
+    put("disposition", input.disposition)
+    put("notes", input.notes)
+    put("nextFollowUpAt", input.nextFollowUpAt?.let(::JsonPrimitive) ?: JsonNull)
+}.toString()
+
 class ApiClient(
     private val baseUrl: String,
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -142,6 +150,28 @@ class ApiClient(
         method = "POST",
         path = "/calls",
         body = createCallBody(input),
+        decode = { json.decodeFromString(CallDetail.serializer(), it) },
+    )
+
+    /** Calls logged to this agent's own leads, newest first, inside a local day. */
+    suspend fun calls(from: String, to: String, pageSize: Int = 50): CallList = request(
+        method = "GET",
+        path = "/calls?" + encode(
+            listOf(
+                "from" to from,
+                "to" to to,
+                "sort" to "recent",
+                "page" to "1",
+                "pageSize" to pageSize.toString(),
+            ),
+        ),
+        decode = { json.decodeFromString(CallList.serializer(), it) },
+    )
+
+    suspend fun updateCall(callId: String, input: UpdateCallRequest): CallDetail = request(
+        method = "PATCH",
+        path = "/calls/$callId",
+        body = updateCallBody(input),
         decode = { json.decodeFromString(CallDetail.serializer(), it) },
     )
 

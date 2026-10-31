@@ -35,12 +35,18 @@ git clone <your-repository-url> vaani-crm
 cd vaani-crm
 
 Copy-Item .env.example .env
-notepad .env   # set JWT_SECRET to a unique 32+ character value before anything else
+notepad .env   # fill in the blanks: the three database URLs, the four DEV_DB_* passwords, JWT_SECRET.
+               # Nothing in the template is a working secret and no script will guess one for you.
 
 npm ci
-npm run db:setup   # start PostgreSQL, apply the 13 migrations, load the reference seed
+npm run db:setup   # start PostgreSQL, apply the 14 migrations, load the reference seed
 npm run dev        # API on http://localhost:3001, web on http://localhost:3000
 ```
+
+The cluster's data lives in `DEV_DB_DATA_DIR` (`~/VaaniData/pgdata` unless you change it) — outside the
+repository, so deleting the project folder never deletes the databases. Want an owner account instead of
+registering? `npm run db:admin -- you@example.com --org <slug>` with `VAANI_ADMIN_PASSWORD` in the
+environment; see [docs/runbook.md](docs/runbook.md).
 
 Open <http://localhost:3000> and register. Mail is written to disk (`MAIL_TRANSPORT=file`), so
 the verification link is in `var/mailbox` — open the newest `.json` file and copy the `token`
@@ -52,6 +58,17 @@ into the URL, or use the `/verify-email?token=...` link the file contains.
 npm run db:reset    # drop the public schema, re-apply migrations, re-seed
 npm run db:down     # stop the local PostgreSQL
 ```
+
+To look at the data itself without a GUI client:
+
+```powershell
+npm run db:query                              # every table, its row count, and whether RLS guards it
+npm run db:query -- leads                     # the columns of one table
+npm run db:query -- "select name, phone from leads limit 20"
+```
+
+It uses `ADMIN_DATABASE_URL`, so it sees every organization's rows at once — the API never uses that
+connection. Anything that changes data is refused unless you add `--write`.
 
 ## Commands
 
@@ -68,16 +85,18 @@ npm run db:down     # stop the local PostgreSQL
 | `npm run headers`                         | Adds the copyright and SPDX header to any source file missing it.            |
 | `npm run verify`                          | typecheck → test → build → licence gate. The phase gate in one command.      |
 | `npm run db:up` / `db:status` / `db:down` | Manage the local embedded PostgreSQL.                                        |
+| `npm run db:admin -- …`                   | Create or recover an owner account (password from `VAANI_ADMIN_PASSWORD`).   |
+| `npm run db:query`                        | List tables, describe one, or run SQL against the local database.            |
 | `npm run migrate` / `db:seed`             | Apply migrations / load the reference seed against `.env`'s URLs.            |
 
 The API test suite writes to a **separate** database, `vaani_api_test`, and refuses to run
-against any database whose name does not end in `_test`. It does not touch `vaani_dev`.
+against any database whose name does not end in `_test`. Your development database is never touched.
 
 ## First things to read
 
 - [`docs/architecture.md`](docs/architecture.md) — modules, the request path, the data model and the RLS contract.
 - [`docs/security.md`](docs/security.md) — auth, sessions, CSRF, permissions, audit, logging rules and the honest gap list.
-- [`docs/runbook.md`](docs/runbook.md) — local setup, test databases, deployment, the walkthrough accounts left in `vaani_dev`, and what to do when something breaks.
+- [`docs/runbook.md`](docs/runbook.md) — local setup, test databases, deployment, the walkthrough accounts left in the local development database, and what to do when something breaks.
 - [`DEPENDENCIES.md`](DEPENDENCIES.md) — the licence policy, the approved build-time exceptions, and the current `npm audit` triage.
 
 ## Product status
@@ -106,8 +125,8 @@ Roles implemented as a fixed matrix: owner, admin, manager, team_lead, agent, qa
 ## Not built yet (deliberately out of Phase 4)
 
 AI transcription/scoring/QA, WhatsApp and email conversations, tasks and reminders as records, lead
-export, API keys, webhook management UI, data export/deletion and retention purge jobs, billing checkout,
-S3/R2 storage (recordings are local disk), push delivery (no Firebase project configured), Redis/BullMQ
+export, API keys, webhook management UI, data export and a right-to-erasure workflow, billing checkout,
+push delivery (no Firebase project configured), Redis/BullMQ
 workers (webhook delivery is best-effort in-process), real SMTP (`MAIL_TRANSPORT=smtp` is documented but
 not implemented), 2FA/SSO, organization deletion, and on-device call recording. Hindi strings exist for
 role/plan labels and navigation, but the app screens are English-first.

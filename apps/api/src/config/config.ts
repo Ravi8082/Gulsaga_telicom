@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isValidTimeZone } from '@vaani/shared';
 import { z } from 'zod';
 
 export interface AppConfig {
@@ -24,7 +25,18 @@ export interface AppConfig {
   mailFrom: string;
   mailboxDir: string;
   redisUrl: string;
+  rateLimitPerMinute: number;
+  retentionCron: string;
+  retentionTimezone: string;
+  retentionBatch: number;
   recordingDir: string;
+  storageDriver: 'local' | 's3';
+  s3Bucket: string;
+  s3Region: string;
+  s3Endpoint: string;
+  s3AccessKeyId: string;
+  s3SecretAccessKey: string;
+  recordingUrlTtlSeconds: number;
   fcmProjectId: string | null;
   fcmClientEmail: string | null;
   fcmPrivateKey: string | null;
@@ -51,7 +63,24 @@ const schema = z.object({
   MAIL_FROM: z.string().min(3).default('Vaani CRM <no-reply@vaani.local>'),
   MAILBOX_DIR: z.string().min(1).default('var/mailbox'),
   REDIS_URL: z.string().optional().default(''),
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10_000).default(120),
+  RETENTION_CRON: z
+    .string()
+    .regex(/^[\d*/,\-\s]+$/, 'RETENTION_CRON must be a 5-field cron pattern')
+    .default('10 2 * * *'),
+  RETENTION_TIMEZONE: z
+    .string()
+    .refine(isValidTimeZone, 'RETENTION_TIMEZONE must be an IANA zone')
+    .default('Asia/Kolkata'),
+  RETENTION_BATCH: z.coerce.number().int().min(1).max(1000).default(200),
   RECORDING_DIR: z.string().min(1).default('var/recordings'),
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  S3_BUCKET: z.string().optional().default(''),
+  S3_REGION: z.string().optional().default(''),
+  S3_ENDPOINT: z.string().optional().default(''),
+  S3_ACCESS_KEY_ID: z.string().optional().default(''),
+  S3_SECRET_ACCESS_KEY: z.string().optional().default(''),
+  RECORDING_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
   FCM_PROJECT_ID: z.string().optional().default(''),
   FCM_CLIENT_EMAIL: z.string().optional().default(''),
   FCM_PRIVATE_KEY: z.string().optional().default(''),
@@ -93,6 +122,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!value.WEB_ORIGIN.startsWith('https://')) {
       throw new Error('WEB_ORIGIN must use https in production');
     }
+    if (!value.COOKIE_SECURE) {
+      throw new Error(
+        'COOKIE_SECURE must be true in production; without it the session cookies are sent over plain HTTP',
+      );
+    }
   }
 
   const root = findRepoRoot(process.cwd());
@@ -107,6 +141,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const fcmConfigured = fcmParts.every((part) => part.length > 0);
   if (!fcmConfigured && fcmParts.some((part) => part.length > 0)) {
     throw new Error('FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY must be set together');
+  }
+
+  if (value.STORAGE_DRIVER === 's3') {
+    const required = [
+      ['S3_BUCKET', value.S3_BUCKET],
+      ['S3_REGION', value.S3_REGION],
+      ['S3_ACCESS_KEY_ID', value.S3_ACCESS_KEY_ID],
+      ['S3_SECRET_ACCESS_KEY', value.S3_SECRET_ACCESS_KEY],
+    ] as const;
+    const missing = required.filter(([, v]) => v.length === 0).map(([k]) => k);
+    if (missing.length > 0) {
+      throw new Error(`STORAGE_DRIVER=s3 needs ${missing.join(', ')}`);
+    }
+    if (value.S3_ENDPOINT && !/^https?:\/\//.test(value.S3_ENDPOINT)) {
+      throw new Error('S3_ENDPOINT must be an http(s) URL');
+    }
   }
 
   return {
@@ -128,7 +178,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mailFrom: value.MAIL_FROM,
     mailboxDir,
     redisUrl: value.REDIS_URL,
+    rateLimitPerMinute: value.RATE_LIMIT_PER_MINUTE,
+    retentionCron: value.RETENTION_CRON,
+    retentionTimezone: value.RETENTION_TIMEZONE,
+    retentionBatch: value.RETENTION_BATCH,
     recordingDir,
+    storageDriver: value.STORAGE_DRIVER,
+    s3Bucket: value.S3_BUCKET,
+    s3Region: value.S3_REGION,
+    s3Endpoint: value.S3_ENDPOINT,
+    s3AccessKeyId: value.S3_ACCESS_KEY_ID,
+    s3SecretAccessKey: value.S3_SECRET_ACCESS_KEY,
+    recordingUrlTtlSeconds: value.RECORDING_URL_TTL_SECONDS,
     fcmProjectId: fcmConfigured ? value.FCM_PROJECT_ID : null,
     fcmClientEmail: fcmConfigured ? value.FCM_CLIENT_EMAIL : null,
     fcmPrivateKey: fcmConfigured ? value.FCM_PRIVATE_KEY.replace(/\\n/g, '\n') : null,

@@ -289,6 +289,17 @@ function blankToUndefined(max: number) {
   );
 }
 
+/**
+ * In a partial update a blank field means "clear it", not "leave it alone" — otherwise an
+ * agent could never delete a note they typed wrong. Omitting the key still means no change.
+ */
+function blankToNull(max: number) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    z.string().trim().max(max).nullable().optional(),
+  );
+}
+
 const optionalEmail = z.preprocess(
   (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
   emailSchema.optional(),
@@ -465,8 +476,8 @@ export const createCallSchema = z
 
 export const updateCallSchema = z.object({
   outcome: callOutcomeSchema.optional(),
-  disposition: blankToUndefined(MAX_CALL_DISPOSITION_LENGTH),
-  notes: blankToUndefined(MAX_CALL_NOTE_LENGTH),
+  disposition: blankToNull(MAX_CALL_DISPOSITION_LENGTH),
+  notes: blankToNull(MAX_CALL_NOTE_LENGTH),
   nextFollowUpAt: isoDateTime.nullable().optional(),
 });
 

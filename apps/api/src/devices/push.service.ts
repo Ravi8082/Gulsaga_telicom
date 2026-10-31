@@ -90,9 +90,16 @@ export class PushService {
         );
         if (response.ok) {
           result.sent += 1;
-        } else {
-          result.failed += 1;
+          continue;
         }
+        // FCM reports a token it no longer owns as UNREGISTERED. Keeping that row
+        // would retry a dead device forever and re-deliver nothing.
+        if (await this.isUnregistered(response)) {
+          await this.forget(orgId, userId, token);
+          result.skipped += 1;
+          continue;
+        }
+        result.failed += 1;
       } catch {
         result.failed += 1;
       }
@@ -104,6 +111,27 @@ export class PushService {
       skipped: result.skipped,
     });
     return result;
+  }
+
+  /** The error status is in the JSON body; a malformed response is treated as a normal failure. */
+  private async isUnregistered(response: Response): Promise<boolean> {
+    try {
+      const payload = (await response.json()) as { error?: { status?: string } };
+      return payload.error?.status === 'UNREGISTERED';
+    } catch {
+      return false;
+    }
+  }
+
+  private async forget(orgId: string, userId: string, token: string): Promise<void> {
+    await this.db.withTenant(orgId, userId, (client) =>
+      client.query(
+        'DELETE FROM device_push_tokens WHERE organization_id = $1 AND user_id = $2 AND token = $3',
+        [orgId, userId, token],
+      ),
+    );
+    // The token itself is never logged.
+    this.logger.warn({ event: 'push.token_unregistered', userId });
   }
 
   private async bearerToken(): Promise<string> {

@@ -12,6 +12,7 @@ import {
   type CallDetail,
   type CallListQuery,
   type CallLogSyncResult,
+  type CallLogEntryInput,
   type CallLogSyncItem,
   type CallRecordingInfo,
   type CallRow,
@@ -21,7 +22,7 @@ import {
   type RecordingMimeType,
   type UpdateCallInput,
 } from '@vaani/shared';
-import type { ReadStream } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { AppError } from '../common/app-error';
 import type { AuthContext, AuthedRequest } from '../common/auth.types';
 import { auditRequestMeta } from '../common/request-meta';
@@ -413,23 +414,36 @@ export class CallsService {
     requireCallLogPermission(auth);
     const orgId = requireOrg(auth);
 
-    const parsed = entries.map((entry) => callLogEntrySchema.safeParse(entry));
-    const valid = parsed.flatMap((result, index) => {
-      if (!result.success) return [];
-      const startedAt = new Date(result.data.startedAt);
-      if (startedAt.getTime() > Date.now() + 5 * 60_000) return [];
-      if (startedAt.getTime() < Date.now() - CALL_LOG_SYNC_MAX_AGE_DAYS * 86_400_000) return [];
-      const phone = toIndianE164(result.data.phone);
-      if (!phone) return [];
-      return [{ index, data: result.data, startedAt, phone }];
-    });
-
-    const items: CallLogSyncItem[] = parsed.flatMap((result, index) =>
-      result.success ? [] : [{ index, status: 'failed' as const }],
-    );
+    const valid: { index: number; data: CallLogEntryInput; startedAt: Date; phone: string }[] = [];
+    const items: CallLogSyncItem[] = [];
     let matched = 0;
     let discarded = 0;
     let duplicates = 0;
+    let invalid = 0;
+
+    // Every entry lands in exactly one bucket, so the caller can always add the
+    // counters back up to `received`. Entries outside the time window used to be
+    // dropped without a count.
+    entries.forEach((entry, index) => {
+      const parsed = callLogEntrySchema.safeParse(entry);
+      const phone = parsed.success ? toIndianE164(parsed.data.phone) : null;
+      if (!parsed.success || !phone) {
+        items.push({ index, status: 'failed' });
+        return;
+      }
+      const startedAt = new Date(parsed.data.startedAt);
+      if (startedAt.getTime() > Date.now() + 5 * 60_000) {
+        invalid += 1;
+        items.push({ index, status: 'invalid', reason: 'time_future' });
+        return;
+      }
+      if (startedAt.getTime() < Date.now() - CALL_LOG_SYNC_MAX_AGE_DAYS * 86_400_000) {
+        invalid += 1;
+        items.push({ index, status: 'invalid', reason: 'time_too_old' });
+        return;
+      }
+      valid.push({ index, data: parsed.data, startedAt, phone });
+    });
 
     await this.db.withTenant(orgId, auth.userId, async (client) => {
       const phones = [...new Set(valid.map((entry) => entry.phone))];
@@ -448,7 +462,6 @@ export class CallsService {
           items.push({ index: entry.index, status: 'discarded' });
           continue;
         }
-        matched += 1;
         await client.query('SAVEPOINT call_sync_entry');
         try {
           const inserted = await client.query<{ id: string }>(
@@ -476,6 +489,7 @@ export class CallsService {
             duplicates += 1;
             items.push({ index: entry.index, status: 'duplicate', leadId });
           } else {
+            matched += 1;
             await this.insertActivity(
               client,
               orgId,
@@ -508,10 +522,17 @@ export class CallsService {
         action: 'call.sync_run',
         entityType: 'call',
         entityId: null,
-        summary: `Device call log synced: ${matched} matched, ${discarded} discarded`,
+        summary: `Device call log synced: ${matched} recorded, ${discarded} discarded`,
         actorUserId: auth.userId,
         actorEmail: auth.email,
-        metadata: { received: entries.length, matched, discarded, duplicates },
+        metadata: {
+          received: entries.length,
+          matched,
+          discarded,
+          duplicates,
+          invalid,
+          failed: items.filter((item) => item.status === 'failed').length,
+        },
         ...auditRequestMeta(req),
       });
     });
@@ -522,6 +543,7 @@ export class CallsService {
       matched,
       discarded,
       duplicates,
+      invalid,
       failed: items.filter((item) => item.status === 'failed').length,
       items,
     };
@@ -557,7 +579,13 @@ export class CallsService {
       });
     }
 
-    const saved = await this.storage.save(orgId, callId, RECORDING_EXTENSION[mimeType], data);
+    const saved = await this.storage.save(
+      orgId,
+      callId,
+      RECORDING_EXTENSION[mimeType],
+      data,
+      mimeType,
+    );
     let previousKey: string | null = null;
 
     try {
@@ -624,11 +652,19 @@ export class CallsService {
     }
   }
 
-  async openRecording(
+  /**
+   * Playback is resolved here, not in the controller: object storage hands the
+   * client a short-lived link, local disk streams through Node. Both audit the
+   * listen before any bytes or link move.
+   */
+  async playRecording(
     auth: AuthContext,
     callId: string,
     req?: AuthedRequest,
-  ): Promise<{ stream: ReadStream; size: number; mimeType: string; callId: string }> {
+  ): Promise<
+    | { kind: 'stream'; stream: Readable; size: number; mimeType: string }
+    | { kind: 'url'; url: string; mimeType: string }
+  > {
     const orgId = requireOrg(auth);
     const scope = callScopeFilter(auth, resolveCallScope(auth));
 
@@ -650,7 +686,6 @@ export class CallsService {
       } satisfies RecordingMeta;
     });
 
-    const file = await this.storage.open(meta.key);
     await this.db.withTenant(orgId, auth.userId, async (client) => {
       await this.audit.record(client, orgId, {
         action: 'call.recording_played',
@@ -662,7 +697,11 @@ export class CallsService {
         ...auditRequestMeta(req),
       });
     });
-    return { stream: file.stream, size: file.size, mimeType: meta.mimeType, callId };
+
+    const url = await this.storage.playbackUrl(meta.key);
+    if (url) return { kind: 'url', url, mimeType: meta.mimeType };
+    const file = await this.storage.open(meta.key);
+    return { kind: 'stream', stream: file.stream, size: file.size, mimeType: meta.mimeType };
   }
 
   async deleteRecording(auth: AuthContext, callId: string, req?: AuthedRequest): Promise<void> {

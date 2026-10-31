@@ -52,8 +52,14 @@ class SessionManager(
     }
 
     suspend fun logout() {
-        val refreshToken = store.read()?.refreshToken
-        if (refreshToken != null) {
+        val stored = store.read()
+        // A shared handset must not keep delivering this agent's follow-up reminders to the
+        // next person who signs in, so the token row goes with the session. Offline, both
+        // calls fail and the local session is still cleared.
+        store.pushToken()?.let { token ->
+            runCatching { api.removePushToken(token) }
+        }
+        stored?.refreshToken?.let { refreshToken ->
             runCatching { api.logout(refreshToken) }
         }
         clearLocal()

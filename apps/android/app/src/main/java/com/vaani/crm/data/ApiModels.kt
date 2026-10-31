@@ -199,7 +199,23 @@ data class CallDetail(
     val startedAt: String,
     val durationSeconds: Int = 0,
     val recordingStatus: String = "none",
+    val nextFollowUpAt: String? = null,
     val recording: CallRecordingInfo? = null,
+)
+
+@Serializable
+data class CallList(
+    val items: List<CallDetail> = emptyList(),
+    val total: Int = 0,
+)
+
+/** A partial edit of a logged wrap-up. Blank strings clear, absent fields are left alone. */
+@Serializable
+data class UpdateCallRequest(
+    val outcome: String,
+    val disposition: String,
+    val notes: String,
+    val nextFollowUpAt: String? = null,
 )
 
 @Serializable
@@ -229,6 +245,7 @@ data class CallLogSyncResult(
     val matched: Int = 0,
     val discarded: Int = 0,
     val duplicates: Int = 0,
+    val invalid: Int = 0,
     val failed: Int = 0,
     val items: List<CallLogSyncItem> = emptyList(),
 )

@@ -43,6 +43,17 @@ function pastIso(minutesAgo: number): string {
   return new Date(Date.now() - minutesAgo * 60_000).toISOString();
 }
 
+function futureIso(minutesAhead: number): string {
+  return new Date(Date.now() + minutesAhead * 60_000).toISOString();
+}
+
+/** The five buckets are disjoint, so they always add back up to what was sent. */
+function expectBalanced(result: CallLogSyncResult): void {
+  expect(
+    result.matched + result.discarded + result.duplicates + result.invalid + result.failed,
+  ).toBe(result.received);
+}
+
 describe('phase 3: mobile auth, calls, sync, recordings and dashboards', () => {
   let api: Api;
   let owner: Workspace;
@@ -285,6 +296,20 @@ describe('phase 3: mobile auth, calls, sync, recordings and dashboards', () => {
       notes: 'Not mine',
     });
     expect(foreignUpdate.status).toBe(404);
+
+    // A blank field in a partial update clears it; a missing one is left alone.
+    const cleared = await patch(agentA.jar, `/api/v1/calls/${agentCall.id}`).send({
+      notes: '   ',
+    });
+    expect(cleared.status).toBe(200);
+    expect((cleared.body as CallDetail).notes).toBeNull();
+    expect((cleared.body as CallDetail).disposition).toBe('Site visit booked');
+
+    const untouched = await patch(agentA.jar, `/api/v1/calls/${agentCall.id}`).send({
+      outcome: 'callback',
+    });
+    expect(untouched.status).toBe(200);
+    expect((untouched.body as CallDetail).disposition).toBe('Site visit booked');
   });
 
   it('syncs only numbers that belong to the caller’s leads and never stores the rest', async () => {
@@ -321,28 +346,52 @@ describe('phase 3: mobile auth, calls, sync, recordings and dashboards', () => {
         durationSeconds: 45,
         outcome: 'connected',
       },
+      {
+        clientCallId: 'sync-future',
+        phone: '9876500102',
+        direction: 'outbound',
+        startedAt: futureIso(20),
+        durationSeconds: 12,
+        outcome: 'connected',
+      },
+      {
+        clientCallId: 'sync-stale',
+        phone: '9876500102',
+        direction: 'inbound',
+        startedAt: pastIso(91 * 24 * 60),
+        durationSeconds: 60,
+        outcome: 'connected',
+      },
     ];
 
     const synced = await mutate(agentA.jar, '/api/v1/calls/sync').send({ entries });
     expect(synced.status).toBe(200);
     const result = synced.body as CallLogSyncResult;
-    expect(result.received).toBe(4);
-    expect(result.matched).toBe(2);
+    expect(result.received).toBe(6);
+    expect(result.matched).toBe(1);
     expect(result.discarded).toBe(1);
     expect(result.duplicates).toBe(1);
+    expect(result.invalid).toBe(2);
     expect(result.failed).toBe(1);
+    expectBalanced(result);
     expect(result.items.map((item) => item.status)).toEqual([
       'created',
       'discarded',
       'failed',
       'duplicate',
+      'invalid',
+      'invalid',
     ]);
+    expect(result.items[4]?.reason).toBe('time_future');
+    expect(result.items[5]?.reason).toBe('time_too_old');
 
     const replay = await mutate(agentA.jar, '/api/v1/calls/sync').send({ entries });
     expect(replay.status).toBe(200);
     const replayResult = replay.body as CallLogSyncResult;
     expect(replayResult.duplicates).toBe(2);
+    expect(replayResult.matched).toBe(0);
     expect(replayResult.discarded).toBe(1);
+    expectBalanced(replayResult);
 
     const list = await agentA.jar.get('/api/v1/calls?pageSize=100');
     const rows = (list.body as Paginated<CallRow>).items;

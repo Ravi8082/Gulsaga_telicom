@@ -48,6 +48,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vaani.crm.data.CallDetail
+import com.vaani.crm.data.formatTime
+import com.vaani.crm.data.parseIsoMillis
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -59,6 +62,14 @@ data class WrapUpDraft(
     val notes: String?,
     val durationSeconds: Int,
     val nextFollowUpAt: String?,
+)
+
+/** An edit of a wrap-up that is already on the server. Blank strings clear the field. */
+data class CallEditDraft(
+    val outcome: String,
+    val disposition: String?,
+    val notes: String?,
+    val nextFollowUpAt: String? = null,
 )
 
 sealed interface RecordingUiState {
@@ -343,4 +354,156 @@ private fun QueuedContent(onDismiss: () -> Unit) {
     )
     Spacer(Modifier.height(16.dp))
     Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+}
+
+/**
+ * Edits a wrap-up that is already stored. Duration is deliberately absent: the device call
+ * log owns it, and `PATCH /calls/:id` will not accept a new one.
+ */
+@Composable
+fun CallEditSheet(
+    call: CallDetail,
+    zone: ZoneId,
+    busy: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (CallEditDraft) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Text("Edit wrap-up", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${call.leadName} · ${formatTime(call.startedAt, zone)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+
+            var outcome by remember { mutableStateOf(call.outcome) }
+            var disposition by remember { mutableStateOf(call.disposition ?: "") }
+            var notes by remember { mutableStateOf(call.notes ?: "") }
+            val bookedAt = parseIsoMillis(call.nextFollowUpAt)
+            var followUpEnabled by remember { mutableStateOf(bookedAt != null) }
+            var followUpDate by remember {
+                mutableStateOf(
+                    bookedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+                        ?: LocalDate.now(zone).plusDays(1),
+                )
+            }
+            var followUpTime by remember {
+                mutableStateOf(
+                    bookedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+                        ?: LocalTime.of(10, 0),
+                )
+            }
+            val context = LocalContext.current
+            val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMM yyyy") }
+            val timeFormatter = remember { DateTimeFormatter.ofPattern("h:mm a") }
+
+            Text("OUTCOME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OUTCOMES.forEach { key ->
+                    FilterChip(
+                        selected = outcome == key,
+                        onClick = { outcome = key },
+                        label = { Text(OUTCOME_LABELS[key] ?: key) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = disposition,
+                onValueChange = { disposition = it.take(80) },
+                label = { Text("Disposition (optional)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it.take(2000) },
+                label = { Text("Notes") },
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = followUpEnabled, onCheckedChange = { followUpEnabled = it })
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("Next follow-up", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (followUpEnabled) "Switch off to clear the reminder." else "No follow-up booked.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (followUpEnabled) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day -> followUpDate = LocalDate.of(year, month + 1, day) },
+                                followUpDate.year,
+                                followUpDate.monthValue - 1,
+                                followUpDate.dayOfMonth,
+                            ).show()
+                        },
+                    ) { Text(followUpDate.format(dateFormatter)) }
+                    OutlinedButton(
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, hour, minute -> followUpTime = LocalTime.of(hour, minute) },
+                                followUpTime.hour,
+                                followUpTime.minute,
+                                false,
+                            ).show()
+                        },
+                    ) { Text(followUpTime.format(timeFormatter)) }
+                }
+            }
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    onSave(
+                        CallEditDraft(
+                            outcome = outcome,
+                            disposition = disposition.trim(),
+                            notes = notes.trim(),
+                            nextFollowUpAt = if (followUpEnabled) {
+                                followUpDate.atTime(followUpTime).atZone(zone).toInstant().toString()
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (busy) "Saving…" else "Save changes")
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
 }

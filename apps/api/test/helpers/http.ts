@@ -14,7 +14,8 @@ import { AppModule } from '../../src/app.module';
 import { CSRF_COOKIE } from '../../src/common/cookies';
 import { AllExceptionsFilter } from '../../src/common/errors.filter';
 import { JsonLogger } from '../../src/common/logger.service';
-import { APP_CONFIG, type AppConfig } from '../../src/config/config';
+import { contentSecurityPolicy } from '../../src/common/security-headers';
+import { APP_CONFIG, loadConfig, type AppConfig } from '../../src/config/config';
 
 export type CookieAgent = ReturnType<typeof request.agent>;
 
@@ -40,6 +41,7 @@ export async function createApi(): Promise<Api> {
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use('/api/v1/calls', express.raw({ type: 'audio/*', limit: RECORDING_MAX_BYTES }));
+  app.use(contentSecurityPolicy(loadConfig()));
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new AllExceptionsFilter(app.get(JsonLogger)));

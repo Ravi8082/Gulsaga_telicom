@@ -17,6 +17,25 @@ jobs:
     name: typecheck, test, build, license gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The migration, RLS and API gates run on the version that actually ships: docker-compose.yml and
+    # every deployment target use postgres:16. Local development stays on the embedded PostgreSQL 17.10
+    # cluster, so this service container is the only place "works on 16" is proven.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: vaani_ci
+          # Scoped to this job's throwaway container, reachable only from localhost inside the runner,
+          # and never reused. It is not a secret and does not come from a repository secret.
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
 
@@ -29,12 +48,34 @@ jobs:
         run: npm ci
 
       - name: Create the environment file the suites expect
-        run: cp .env.example .env
-
-      - name: Start the local PostgreSQL used by the test suites
+        # Generated, not copied from .env.example: the template carries no passwords, and a
+        # throwaway cluster only needs throwaway ones. Nothing here is reusable afterwards.
+        env:
+          CI_PG_PASSWORD: ${{ github.run_id }}
         run: |
-          npm run db:up
-          npm run db:status
+          app="$(openssl rand -hex 16)"
+          auth="$(openssl rand -hex 16)"
+          cat > .env <<EOF
+          NODE_ENV=test
+          DEV_DB_PORT=5432
+          DEV_DB_NAME=vaani_ci
+          DEV_DB_TEST_NAME=vaani_test
+          DEV_DB_ADMIN_USER=postgres
+          DEV_DB_ADMIN_PASSWORD=${CI_PG_PASSWORD}
+          DEV_DB_APP_PASSWORD=${app}
+          DEV_DB_AUTH_PASSWORD=${auth}
+          ADMIN_DATABASE_URL=postgres://postgres:${CI_PG_PASSWORD}@127.0.0.1:5432/vaani_ci
+          DATABASE_URL=postgres://vaani_app:${app}@127.0.0.1:5432/vaani_ci
+          AUTH_DATABASE_URL=postgres://vaani_auth:${auth}@127.0.0.1:5432/vaani_ci
+          WEB_ORIGIN=http://localhost:3000
+          COOKIE_SECURE=false
+          MAIL_TRANSPORT=file
+          EOF
+
+      - name: Verify the PostgreSQL major version and create the RLS test database
+        env:
+          CI_PG_MAJOR: '16'
+        run: node scripts/ci-db-prepare.mjs
 
       - name: Typecheck every workspace
         run: npm run typecheck
@@ -50,10 +91,6 @@ jobs:
 
       - name: License gate
         run: npm run license:check
-
-      - name: Stop the local database
-        if: always()
-        run: npm run db:down
 
   android:
     name: Android assemble, unit tests, licence gate
@@ -71,7 +108,7 @@ jobs:
         with:
           packages: |
             platforms;android-36
-            build-tools;36.0.0
+            build-tools;35.0.0
             platform-tools
 
       - uses: gradle/actions/setup-gradle@v4

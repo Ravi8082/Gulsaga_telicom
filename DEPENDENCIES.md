@@ -73,7 +73,12 @@ CC-BY-4.0. It is a build-time dataset only — no part of it is displayed to use
 Runtime, API (`apps/api`): `@nestjs/common` `@nestjs/core` `@nestjs/jwt`
 `@nestjs/platform-express` `@nestjs/throttler` (MIT), `@node-rs/argon2` (MIT), `helmet` (MIT),
 `cookie-parser` (MIT), `pg` (MIT), `reflect-metadata` `rxjs` (Apache-2.0), `zod` (MIT),
-`@vaani/shared` (this repository).
+`@aws-sdk/client-s3` `@aws-sdk/s3-request-presigner` (Apache-2.0), `@vaani/shared` (this repository).
+
+The AWS SDK is the only object-storage dependency and is used solely for recordings: `Put`/`Get`/`Delete`
+plus a presigned `GET`. It is Apache-2.0 and its transitive `@smithy/*` tree is Apache-2.0 as well, so it
+needs no exception. The same client talks to Cloudflare R2 through `S3_ENDPOINT`. Nothing in the request
+path uses it when `STORAGE_DRIVER=local`, which is the default.
 
 Runtime, web (`apps/web`): `next` `react` `react-dom` `clsx` `tailwind-merge`
 `@tanstack/react-query` `@radix-ui/*` (MIT), `class-variance-authority` (Apache-2.0),

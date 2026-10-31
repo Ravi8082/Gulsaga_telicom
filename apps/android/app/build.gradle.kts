@@ -19,6 +19,9 @@ plugins {
 android {
     namespace = "com.vaani.crm"
     compileSdk = 36
+    // Pinned so CI installs exactly what the build uses. AGP 8.11 has no
+    // build-tools;36.0.0 to fall back to, and the SDK channel does not publish it.
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.vaani.crm"

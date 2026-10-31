@@ -14,7 +14,10 @@ data class SyncSnapshot(
     val matched: Int = 0,
     val discarded: Int = 0,
     val duplicates: Int = 0,
+    val invalid: Int = 0,
     val failed: Int = 0,
+    /** Wrap-ups the server rejected for good; they are dropped, never retried. */
+    val discardedWrapUps: Int = 0,
     val pendingWrapUps: Int = 0,
     val error: String? = null,
 )
