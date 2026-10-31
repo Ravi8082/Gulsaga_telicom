@@ -2,7 +2,7 @@
   "name": "vaani-crm",
   "version": "0.1.0",
   "private": true,
-  "description": "Vaani CRM - an India-first, call-led sales CRM. Phase 1 foundation.",
+  "description": "Vaani CRM - an India-first, call-led sales CRM. Phase 1 foundation and Phase 2 lead slice.",
   "engines": {
     "node": ">=22"
   },
@@ -14,7 +14,7 @@
     "build:packages": "npm run build -w @vaani/shared",
     "build": "npm run build:packages && npm run build -w @vaani/api && npm run build -w @vaani/web",
     "dev": "npm run build:packages && concurrently -k -n api,web -c green,cyan \"npm run dev -w @vaani/api\" \"npm run dev -w @vaani/web\"",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
     "test": "npm run build:packages && npm run test -w @vaani/shared && npm run test -w @vaani/db && npm run test -w @vaani/api",
     "db:up": "node scripts/dev-db.mjs up",
     "db:down": "node scripts/dev-db.mjs down",
