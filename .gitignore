@@ -22,3 +22,11 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# android / gradle
+.tools/
+.gradle/
+apps/android/.gradle/
+apps/android/local.properties
+apps/android/**/build/
+apps/android/.kotlin/

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import Link from 'next/link';
@@ -45,7 +45,8 @@ export function SiteFooter() {
 
         <div className="mt-14 flex flex-col gap-3 border-t border-line pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           <p>
-            © {new Date().getFullYear()} {SITE_NAME}. Built in India for Indian sales teams.
+            © {new Date().getFullYear()} Ravi Pal · {SITE_NAME}. Built in India for Indian sales
+            teams.
           </p>
           <p>Prices in INR, excluding GST. 14-day trial. No card required during Phase 1.</p>
         </div>

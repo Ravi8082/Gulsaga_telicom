@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
@@ -7,12 +7,15 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
+import { CallsModule } from './calls/calls.module';
 import { CommonModule } from './common/common.module';
 import { CsrfGuard } from './common/csrf.guard';
 import { PermissionsGuard } from './common/decorators';
 import { RequestContextMiddleware } from './common/request-context.middleware';
 import { AppConfigModule } from './config/config.module';
+import { DashboardsModule } from './dashboards/dashboards.module';
 import { DbModule } from './db/db.module';
+import { DevicesModule } from './devices/devices.module';
 import { HealthModule } from './health/health.module';
 import { ImportsModule } from './imports/imports.module';
 import { LeadsModule } from './leads/leads.module';
@@ -32,6 +35,9 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     OrgModule,
     PipelinesModule,
     LeadsModule,
+    CallsModule,
+    DashboardsModule,
+    DevicesModule,
     ImportsModule,
     WebhooksModule,
     PublicModule,

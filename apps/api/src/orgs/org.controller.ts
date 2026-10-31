@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { Body, Controller, Get, HttpCode, Patch, Post, Put, Req } from '@nestjs/common';

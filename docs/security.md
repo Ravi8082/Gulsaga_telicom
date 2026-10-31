@@ -1,6 +1,7 @@
 # Vaani CRM — Security and privacy
 
-Describes what Phase 1 and the Phase 2 lead slice actually enforce, and states the gaps plainly.
+Describes what Phase 1, the Phase 2 lead slice and the Phase 3 calling core actually enforce, and states
+the gaps plainly.
 Verification steps for every "tested" claim are in [docs/phase-1-report.md](phase-1-report.md) and
 [docs/phase-2-report.md](phase-2-report.md).
 
@@ -66,7 +67,9 @@ and the token check is skipped when `request.auth` is absent. Consequences, all 
 Four independent layers, in this order:
 
 1. `AuthGuard` establishes identity from the access token + live session row (session `revoked_at` /
-   `expires_at` are re-checked in Postgres, so logout really ends access).
+   `expires_at` are re-checked in Postgres, so logout really ends access). Mobile clients send the same
+   access token as `Authorization: Bearer`; the CSRF guard returns early for that auth method because a
+   bearer token is not ambient browser authority.
 2. `PermissionsGuard` compares `@RequirePermissions` (all-of) or `@RequireAnyPermissions` (any-of)
    against the role's permission list resolved from the active organization. No organization →
    `403 NO_ACTIVE_ORG`. Wrong role → `403 FORBIDDEN`.
@@ -74,7 +77,11 @@ Four independent layers, in this order:
    ([lead-access.ts](../apps/api/src/leads/lead-access.ts)) and appended as a SQL predicate to every lead
    query, including counts, board and detail. `team` includes leads owned by the caller plus leads on a team
    the caller is an **active** member of.
-4. Row-level security in PostgreSQL, so a service bug that forgets a `WHERE org_id = $1` still returns
+4. **Call row scope** (Phase 3): `calls.view.own` / `.team` / `.all` in
+   [call-access.ts](../apps/api/src/calls/call-access.ts), applied to list, detail and recording download.
+   Writes are narrower: a wrap-up create requires a lead in the caller's lead scope, and update/upload/delete
+   require `agent_user_id = caller`. A call id outside the scope returns `404`.
+5. Row-level security in PostgreSQL, so a service bug that forgets a `WHERE org_id = $1` still returns
    nothing outside the pinned tenant.
 
 Public endpoints are opt-in via `@Public()`; every route without that decorator requires a session. The
@@ -83,7 +90,7 @@ full endpoint/permission table is in [docs/phase-1-report.md](phase-1-report.md#
 The role matrix lives in one place
 ([permissions.ts](../packages/shared/src/permissions.ts#L107)) and is unit-tested
 (`permissions.test.ts`), including the invariants that `owner` holds everything, `agent` is limited to
-`org.view` + `leads.view.own`, and `data.delete` is owner-only.
+`org.view` + `leads.view.own` + call logging and own-call visibility, and `data.delete` is owner-only.
 
 `auth_list_user_organizations` is `SECURITY DEFINER` and therefore runs outside RLS; its membership join is
 the only filter. See [architecture.md](architecture.md#the-one-exception-to-be-aware-of).
@@ -92,8 +99,9 @@ the only filter. See [architecture.md](architecture.md#the-one-exception-to-be-a
 
 - Every tenant query runs inside `BEGIN` + `set_config(..., true)` so the context cannot outlive the
   transaction ([db.service.ts](../apps/api/src/db/db.service.ts)).
-- RLS is `ENABLE`d and `FORCE`d on all 17 tenant tables (Phase 2 adds the seven sales tables); `FORCE`
-  matters because it applies to the table owner too.
+- RLS is `ENABLE`d and `FORCE`d on all 20 tenant tables (Phase 2 adds seven sales tables, Phase 3 adds
+  `calls`, `call_recordings`, `device_push_tokens`); `FORCE` matters because it applies to the table owner
+  too.
 - Fail closed: `nullif(current_setting(...), '')::uuid` yields `NULL` when unset and `= NULL` is never
   true. A missing context returns zero rows instead of every row.
 - The identity pool (`vaani_auth`) can read only `users`, `sessions`, `auth_tokens` and the
@@ -128,6 +136,15 @@ mobile number`), never the offending cell value, so a preview error cannot echo 
 - Webhook delivery bodies do contain the lead payload by design (that is the integration), and are stored in
   `webhook_deliveries.payload`. That table is RLS-protected and `vaani_app` holds only `SELECT, INSERT`; no
   API endpoint exposes it yet.
+- **Unmatched call-log numbers are never persisted or logged.** Sync re-matches each number against the
+  caller's own leads; a personal number counts toward `discarded` and appears in no table, request line or
+  audit field. The audit row stores counts only (`received`, `matched`, `discarded`, `duplicates`), never a
+  phone number.
+- **Recording access is audited, not logged.** Upload, download and delete write `call.recording_uploaded`,
+  `call.recording_played` and `call.recording_deleted` audit rows with the call id, never the file contents
+  or a storage path in the summary. The download response is `Cache-Control: private, no-store`.
+- Call notes and dispositions are stored on `calls` and copied into the lead timeline. They are business
+  records, not log lines; they are not written to stdout or to the audit summary.
 - Test helper failures run `redact()` over Postgres connection strings before printing
   ([test/helpers/db.ts](../apps/api/test/helpers/db.ts)) so credentials cannot appear in CI logs.
 - Pre-hydration exposure: inputs for credentials and personal fields have no `name` attribute, so values
@@ -153,8 +170,12 @@ Global 120 req/min/IP, tightened per route
 | `public/invitations/accept`                        |           10 |
 | `imports/preview`                                  |           20 |
 | `imports/:id/commit`                               |           10 |
+| `auth/mobile/login`                                |            8 |
+| `auth/mobile/refresh`                              |           60 |
 
-Lead, pipeline and webhook routes use the global 120/min default.
+Call, dashboard and device routes use the global 120/min default. `POST /calls/sync` is therefore also
+120/min per IP; a grouped sync request can carry many entries, so the practical limit is the request count,
+not the number of calls. A per-agent sync budget is worth adding before large fleets.
 
 Account lockout is stored in Postgres (`users.failed_login_count`, `locked_until`; defaults 8 failures /
 15 minutes) so it survives an API restart and applies across nodes. Successful login resets both.
@@ -178,6 +199,15 @@ effective limit multiplies — Redis-backed storage is a Phase 2 requirement.
 - `.env` is git-ignored; `.env.example` carries obviously fake values and the API refuses to boot in
   production while `JWT_SECRET` contains `dev-only`
   ([config.ts:82](../apps/api/src/config/config.ts#L82)).
+- Firebase credentials (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`) are env-only and must be
+  all set or all blank; the config rejects a partial set. With none set, push is `skipped` and no token or
+  credential is logged. Pushing is unverified against Google (§ below).
+- Recording files are written under `RECORDING_DIR` with mode `0600` and a UUID filename; the storage key is
+  tenant-prefixed and checked to stay inside the root, so a crafted key cannot escape the directory. There
+  is no encryption-at-rest layer beyond the disk, no signed URL and no retention purge yet.
+- The Android licence gate is separate from the Node gate and runs in its own CI job. Its three coordinate
+  exceptions are documented in `apps/android/app/build.gradle.kts`; EPL-1.0 is accepted only for unit-test
+  classpaths (JUnit 4) and never for the app runtime.
 - Copyright/SPDX headers are enforced by `scripts/add-headers.mjs` and CI.
 - The licence gate blocks known-incompatible licences at build time; scope-walking was broken until this
   phase and is described in [DEPENDENCIES.md](../DEPENDENCIES.md).
@@ -203,6 +233,15 @@ phone, email, company, city, notes) in `lead_imports.rows` until the batch is co
 batches keep them indefinitely. RLS and grants protect the table, but nothing purges old preview batches.
 Imported leads carry `source = csv_import` and no per-row consent lineage — the uploader asserts they have
 the right to contact those numbers.
+
+Phase 3 adds a third: call metadata (duration, direction, outcome, notes) and, optionally, a recorded audio
+file. Call rows are retained indefinitely; recordings are deleted only when the agent deletes them through
+the app. The upload requires an explicit "I may keep and review this recording" confirmation, and the
+server records `consent_confirmed_at`, but this is a **technical and evidentiary gate, not legal advice**.
+Under the DPDP Act and Indian telecom practice, recording a call without notice can be unlawful regardless
+of what the agent clicks; the deployment must add a spoken/IVR notice and a retention policy before real
+customer calls are recorded. Unmatched personal call-log entries are discarded before storage, which is the
+one privacy boundary this phase implements end to end.
 
 ## 10. Leads, CSV import and webhooks (Phase 2)
 
@@ -249,7 +288,49 @@ Gaps in this slice:
 - Delivery payloads include lead name and phone. That is intended for the integration receiver, but it means
   the destination system inherits the same DPDP obligations.
 
-## 11. Known risks to carry into Phase 3
+## 11. Calls, recordings and device sync (Phase 3)
+
+**Call visibility.** `calls.view.all` sees every call in the organization; `calls.view.team` sees calls by
+agents on the caller's active teams; `calls.view.own` sees only the caller's own calls. The predicate is
+built once in [call-access.ts](../apps/api/src/calls/call-access.ts) and used by list, detail and
+recording download. A call outside the scope returns `404`, not another agent's row.
+
+**Write scope.** Creating a wrap-up is allowed only for a lead the caller can already see, so a crafted
+`leadId` cannot attach a call to a foreign or invisible lead. Editing a call, uploading a recording and
+deleting a recording require `calls.log` or `recordings.upload` **and** `agent_user_id = caller`; an admin
+cannot silently rewrite an agent's wrap-up through this API today.
+
+**Personal-call privacy.** Android sync sends the call-log window to `POST /calls/sync`. The server
+normalizes each number, looks it up among the **caller's own non-archived leads**, and inserts only matches.
+Every other entry is counted as `discarded` and dropped before any insert, audit field or log line. The
+response reports per-entry status (`created`, `duplicate`, `discarded`, `failed`) by index only. This was
+verified with a live mixed batch: six received, three matched, three discarded, two duplicates.
+
+**Recordings.** The endpoint accepts only `audio/*` MIME types on a fixed list, ≤ 25 MB, a non-empty body,
+and the header `x-recording-consent: confirmed`. Consent is stored as `consent_confirmed_at`; the file is
+written outside the web root with `0600`, hashed with SHA-256, and is replaced or removed atomically with
+its row. Download requires `recordings.listen` plus call read scope, is audited, and is served with
+`private, no-store`. The Android app never records cellular audio itself; it uploads a file the agent
+selects through the system picker.
+
+**Device tokens.** A push token is stored per user and organization and upserted on repeat registration.
+It is never logged. `POST /devices/push-token/remove` deletes it, but **the app does not call that endpoint
+on sign-out**, so a token survives logout until removed server-side or overwritten by a later login.
+Push delivery requires a Firebase project, which does not exist in this build, so `PushService` reports
+`skipped` and no request leaves the server.
+
+Gaps in this slice:
+
+- Recordings on local disk only: no encryption beyond the volume, no signed URL, no retention purge, and
+  multi-replica hosting would break downloads unless storage is moved to S3/R2 first.
+- Push delivery is unverified; a token can be registered but no notification has been delivered via FCM.
+- The app never removes its push token on sign-out; a shared handset keeps the previous agent's token row
+  (inert while push is unconfigured, but wrong the moment FCM is enabled).
+- Call and recording deletion is agent-driven only; there is no admin erasure or retention job.
+- `POST /calls/sync` has no per-agent budget beyond the 120/min IP throttle.
+- The consent checkbox is not a substitute for call-recording notice under DPDP/telecom rules.
+
+## 12. Known risks to carry into Phase 4
 
 1. No CSP. Add one with a report-only period.
 2. `COOKIE_SECURE` not forced in production; no `__Host-` prefixes.
@@ -270,3 +351,12 @@ Gaps in this slice:
 11. Webhook delivery is best-effort and single-process; a restart loses in-flight attempts. Move it to
     BullMQ (and add retries, a dead-letter state and an egress allow-list) before relying on it.
 12. Webhook endpoint secrets are plaintext in Postgres and cannot be rotated without deleting the endpoint.
+13. **Android is emulator-verified only.** No physical handset, SIM, dual-SIM chooser or OEM background
+    policy has been exercised. WorkManager may be killed by battery optimisation on real devices.
+14. **No recording notice or retention policy.** Consented uploads are evidence of a click, not of lawful
+    notice to the other party; recordings never expire automatically.
+15. **Local-disk recordings** are unencrypted at the volume level and tied to one API replica.
+16. **Push is not configured**, so the device-token path is storage-only until a Firebase project exists.
+17. Call-log sync relies on the agent granting `READ_CALL_LOG`; if it is denied the app reports the gap but
+    the CRM still receives manual wrap-ups. There is no in-app explanation flow for the permission beyond
+    the system dialog.

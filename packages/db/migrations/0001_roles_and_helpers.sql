@@ -1,4 +1,4 @@
--- Copyright (c) 2026 Vaani CRM
+-- Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 -- SPDX-License-Identifier: UNLICENSED
 --
 -- Database roles. vaani_app is the RLS-enforced tenant role; vaani_auth is the

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 export type ErrorCode =
@@ -16,6 +16,8 @@ export type ErrorCode =
   | 'PHASE_NOT_AVAILABLE'
   | 'REQUIRE_SIGN_IN'
   | 'ALREADY_MEMBER'
+  | 'CONSENT_REQUIRED'
+  | 'PAYLOAD_TOO_LARGE'
   | 'INTERNAL';
 
 export class AppError extends Error {

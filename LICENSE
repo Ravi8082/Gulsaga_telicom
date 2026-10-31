@@ -1,0 +1,61 @@
+PROPRIETARY LICENCE — ALL RIGHTS RESERVED
+
+Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India.
+All rights reserved.
+
+This file covers the Vaani CRM software in this repository: all source code, database schema and
+migrations, API design, user interface and visual design, product text and documentation, test suites,
+build and deployment scripts, and the Android application under apps/android.
+
+WHO OWNS WHAT
+
+1. The owner of this software is Ravi Pal, India. The copyright in the work listed above belongs to the
+   owner, and no rights are granted to anyone else by publishing this repository.
+2. Access to the repository (for example as a collaborator, reviewer or CI system) does not transfer,
+   licence or imply any permission to copy, modify, distribute, sublicense, sell, host, rebrand or open
+   source any part of the work.
+3. Contributions: anyone who submits code, text or design to this repository does so on the basis that
+   the contribution becomes the property of the owner, with no residual claim on the work, and the owner
+   may relicense or redistribute it. The owner should not accept third-party code without a written
+   assignment.
+4. Trademarks and branding: the name "Vaani CRM", its logos, marks and get-up belong to the owner. No
+   trademark licence is granted here.
+
+THIRD-PARTY COMPONENTS (NOT RELICENSED BY THIS FILE)
+
+This software is a clean-room, original implementation, but it is built from open-source libraries and
+those components stay under their own licences. The owner's copyright above does not extend to them and
+does not remove anyone else's notices. The complete inventory, the licence of each component, and the
+approved exceptions are recorded in DEPENDENCIES.md and license-exceptions.json; the font notices are
+kept in licenses/.
+
+- MIT / ISC / BSD-2-Clause / BSD-3-Clause / 0BSD / Apache-2.0 dependencies: keep their notices intact
+  when distributing the work; Apache-2.0 additionally requires the NOTICE treatment and states a patent
+  grant from each contributor.
+- SIL Open Font License 1.1 (the two self-hosted UI fonts): the licence text and copyright notice must
+  travel with the font software, so licenses/Inter-OFL.txt and licenses/Fraunces-OFL.txt are shipped.
+  The fonts may not be sold on their own.
+- caniuse-lite (CC-BY-4.0, build-time dataset only, never displayed) requires attribution to the
+  caniuse.js project: https://caniuse.com
+- Google Play services / Firebase Android components: distributed under the Android Software Development
+  Kit License, which is not an open-source licence; it permits including them in an app.
+- PostgreSQL, Docker images and other infrastructure the software runs against remain under their own
+  licences.
+
+If a dependency's licence ever conflicts with the terms above, that dependency's licence wins for the
+dependency itself. This file grants no rights the owner does not hold.
+
+NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+GOVERNING LAW
+
+Questions about ownership, licensing of this work to a customer, or permission requests should be raised
+with the owner through https://github.com/Ravi8082. This document is a licence notice, not legal advice;
+have it reviewed by an Indian lawyer before commercial deployment or before assigning rights to a
+company, since an assignment to a legal entity would supersede this file.

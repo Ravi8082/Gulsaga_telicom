@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 export const BUSINESS_TYPE_KEYS = [
@@ -383,3 +383,54 @@ export const INTEGRATION_STATUS_LABELS: Record<IntegrationStatus, string> = {
   phase_6: 'Phase 6',
   unverified: 'Awaiting access',
 };
+
+// ------------------------------------------------------------------- Phase 3
+export const CALL_DIRECTIONS = ['outbound', 'inbound'] as const;
+export type CallDirection = (typeof CALL_DIRECTIONS)[number];
+
+export const CALL_SOURCES = ['android_call_log', 'android_manual', 'web_manual', 'api'] as const;
+export type CallSource = (typeof CALL_SOURCES)[number];
+
+export const CALL_RECORDING_STATUSES = ['none', 'available', 'failed'] as const;
+export type CallRecordingStatus = (typeof CALL_RECORDING_STATUSES)[number];
+
+/** Manual wrap-ups may use these sources; call-log rows are created only by sync. */
+export const MANUAL_CALL_SOURCES = ['android_manual', 'web_manual', 'api'] as const;
+
+export const CALL_DIRECTION_LABELS: Record<CallDirection, string> = {
+  outbound: 'Outbound',
+  inbound: 'Inbound',
+};
+
+export const CALL_SOURCE_LABELS: Record<CallSource, string> = {
+  android_call_log: 'Android call log',
+  android_manual: 'Android wrap-up',
+  web_manual: 'Web wrap-up',
+  api: 'API',
+};
+
+/**
+ * Audio types the server accepts for a user-picked recording file. The app never
+ * records calls itself; it uploads a file the agent already has.
+ */
+export const RECORDING_MIME_TYPES = [
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/mpeg',
+  'audio/3gpp',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/webm',
+] as const;
+export type RecordingMimeType = (typeof RECORDING_MIME_TYPES)[number];
+
+export const RECORDING_MAX_BYTES = 25 * 1024 * 1024;
+export const CALL_LOG_SYNC_MAX_ENTRIES = 200;
+/** A sync may not claim calls older than this; protects against bulk history import. */
+export const CALL_LOG_SYNC_MAX_AGE_DAYS = 90;
+
+export const MAX_CALL_NOTE_LENGTH = 2000;
+export const MAX_CALL_DISPOSITION_LENGTH = 80;

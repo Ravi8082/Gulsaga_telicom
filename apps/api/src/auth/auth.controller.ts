@@ -1,12 +1,14 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import {
   forgotPasswordSchema,
   loginSchema,
+  mobileLogoutSchema,
+  mobileRefreshSchema,
   registerSchema,
   resendVerificationSchema,
   resetPasswordSchema,
@@ -14,6 +16,7 @@ import {
   verifyEmailSchema,
   type AuthResponse,
   type MeResponse,
+  type MobileAuthResponse,
 } from '@vaani/shared';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { AppError } from '../common/app-error';
@@ -38,6 +41,23 @@ export class AuthController {
   private withCsrf(me: MeResponse, req: AuthedRequest): AuthResponse {
     const csrf = (req.cookies?.[CSRF_COOKIE] as string | undefined) ?? '';
     return { ...me, csrfToken: csrf };
+  }
+
+  /** The Android app cannot use httpOnly cookies, so it receives the same session as tokens. */
+  private mobile(result: AuthResult): MobileAuthResponse {
+    return {
+      accessToken: result.tokens.accessToken,
+      refreshToken: result.tokens.refreshToken,
+      expiresIn: this.config.accessTtlSeconds,
+      refreshExpiresAt: result.tokens.refreshExpiresAt.toISOString(),
+      me: {
+        user: result.auth.user,
+        organizations: result.auth.organizations,
+        activeOrganization: result.auth.activeOrganization,
+        permissions: result.auth.permissions,
+        onboardingStep: result.auth.onboardingStep,
+      },
+    };
   }
 
   @Public()
@@ -113,6 +133,40 @@ export class AuthController {
   ): Promise<void> {
     await this.authService.logout(req);
     clearAuthCookies(res, this.config);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  @Header('cache-control', 'no-store')
+  @Post('auth/mobile/login')
+  @HttpCode(200)
+  async mobileLogin(
+    @Body(new ZodValidationPipe(loginSchema)) body: { email: string; password: string },
+    @Req() req: AuthedRequest,
+  ): Promise<MobileAuthResponse> {
+    return this.mobile(await this.authService.login(body, req));
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Header('cache-control', 'no-store')
+  @Post('auth/mobile/refresh')
+  @HttpCode(200)
+  async mobileRefresh(
+    @Body(new ZodValidationPipe(mobileRefreshSchema)) body: { refreshToken: string },
+    @Req() req: AuthedRequest,
+  ): Promise<MobileAuthResponse> {
+    return this.mobile(await this.authService.refreshWithToken(body.refreshToken, req));
+  }
+
+  @Post('auth/mobile/logout')
+  @HttpCode(204)
+  async mobileLogout(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Body(new ZodValidationPipe(mobileLogoutSchema)) body: { refreshToken?: string },
+  ): Promise<void> {
+    await this.authService.revokeSession(auth.sessionId);
+    if (body.refreshToken) await this.authService.revokeRefreshToken(body.refreshToken);
   }
 
   @Public()

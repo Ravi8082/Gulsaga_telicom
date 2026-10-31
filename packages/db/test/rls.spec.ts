@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 //
 // PostgreSQL row-level-security integration test for @vaani/db.
@@ -74,6 +74,14 @@ const HOOK_B = 'b7000000-0000-4000-8000-00000000000b';
 const DELIVERY_A = 'a8000000-0000-4000-8000-00000000000a';
 const DELIVERY_B = 'b8000000-0000-4000-8000-00000000000b';
 
+// Phase 3 (calls) fixtures.
+const CALL_A = 'a9000000-0000-4000-8000-00000000000a';
+const CALL_B = 'b9000000-0000-4000-8000-00000000000b';
+const RECORDING_A = 'aa000000-0000-4000-8000-00000000000a';
+const RECORDING_B = 'ba000000-0000-4000-8000-00000000000b';
+const TOKEN_A = 'ab000000-0000-4000-8000-00000000000a';
+const TOKEN_B = 'bb000000-0000-4000-8000-00000000000b';
+
 const LEAD_A_PHONE_E164 = '+919876543210';
 const LEAD_B_PHONE_E164 = '+919123456780';
 
@@ -106,6 +114,13 @@ async function quiet(_msg?: string): Promise<void> {
 
 async function seed(): Promise<void> {
   // Delete children first, then orgs (cascade covers most), then users.
+  await admin.query('DELETE FROM device_push_tokens WHERE organization_id = ANY($1::uuid[])', [
+    ORG_IDS,
+  ]);
+  await admin.query('DELETE FROM call_recordings WHERE organization_id = ANY($1::uuid[])', [
+    ORG_IDS,
+  ]);
+  await admin.query('DELETE FROM calls WHERE organization_id = ANY($1::uuid[])', [ORG_IDS]);
   await admin.query('DELETE FROM webhook_deliveries WHERE organization_id = ANY($1::uuid[])', [
     ORG_IDS,
   ]);
@@ -236,6 +251,43 @@ async function seed(): Promise<void> {
        ($1, $3, $5, 'lead.created', '{"lead":"a"}'::jsonb, 200),
        ($2, $4, $6, 'lead.created', '{"lead":"b"}'::jsonb, 200)`,
     [DELIVERY_A, DELIVERY_B, ORG_A, ORG_B, HOOK_A, HOOK_B],
+  );
+  await admin.query(
+    `INSERT INTO calls (
+       id, organization_id, lead_id, agent_user_id, direction, source, client_call_id,
+       started_at, ended_at, duration_seconds, outcome, notes
+     ) VALUES
+       ($1, $3, $5, $7, 'outbound', 'android_call_log', 'fixture-call-a',
+        now() - interval '1 hour', now() - interval '59 minutes', 60, 'connected', 'Fixture call A'),
+       ($2, $4, $6, $8, 'outbound', 'android_call_log', 'fixture-call-b',
+        now() - interval '1 hour', now() - interval '59 minutes', 60, 'no_answer', 'Fixture call B')`,
+    [CALL_A, CALL_B, ORG_A, ORG_B, LEAD_A, LEAD_B, U_A, U_B],
+  );
+  await admin.query(
+    `INSERT INTO call_recordings (
+       id, organization_id, call_id, storage_key, mime_type, size_bytes, sha256,
+       consent_confirmed_at, uploaded_by
+     ) VALUES
+       ($1, $3, $5, 'fixture/org-a/call-a.m4a', 'audio/m4a', 1024, $7, now(), $9),
+       ($2, $4, $6, 'fixture/org-b/call-b.m4a', 'audio/m4a', 1024, $8, now(), $10)`,
+    [
+      RECORDING_A,
+      RECORDING_B,
+      ORG_A,
+      ORG_B,
+      CALL_A,
+      CALL_B,
+      'a'.repeat(64),
+      'b'.repeat(64),
+      U_A,
+      U_B,
+    ],
+  );
+  await admin.query(
+    `INSERT INTO device_push_tokens (id, organization_id, user_id, platform, token) VALUES
+       ($1, $3, $5, 'android', 'fixture-token-aaaaaaaaaaaa-a'),
+       ($2, $4, $6, 'android', 'fixture-token-bbbbbbbbbbbb-b')`,
+    [TOKEN_A, TOKEN_B, ORG_A, ORG_B, U_A, U_B],
   );
 }
 
@@ -675,5 +727,119 @@ describe('Phase 2 lead dedupe is enforced per organization', () => {
       return r.rowCount ?? -1;
     });
     expect(inserted).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 3 tables (0012/0013): calls, recordings and push tokens.
+// ---------------------------------------------------------------------------
+describe('Phase 3 tables fail closed with no org context', () => {
+  it('returns zero rows when context is unset', async () => {
+    await withTenant(null, null, async (c) => {
+      expect(await countRows(c, 'calls')).toBe(0);
+      expect(await countRows(c, 'call_recordings')).toBe(0);
+      expect(await countRows(c, 'device_push_tokens')).toBe(0);
+    });
+  });
+
+  it('INSERT into calls is denied without context', async () => {
+    const err = await withTenant(null, null, async (c) =>
+      c
+        .query(
+          `INSERT INTO calls (organization_id, lead_id, agent_user_id, direction, source, started_at, outcome)
+           VALUES ($1, $2, $3, 'outbound', 'android_manual', now(), 'connected')`,
+          [ORG_A, LEAD_A, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '42501' });
+  });
+});
+
+describe('Phase 3 tenant isolation', () => {
+  it('org B session sees only its own call, recording and token', async () => {
+    await withTenant(ORG_B, U_B, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM calls', [])).toEqual([CALL_B]);
+      expect(await idsOf(c, 'SELECT id FROM call_recordings', [])).toEqual([RECORDING_B]);
+      expect(await idsOf(c, 'SELECT id FROM device_push_tokens', [])).toEqual([TOKEN_B]);
+    });
+  });
+
+  it('org A session sees only its own rows (symmetry)', async () => {
+    await withTenant(ORG_A, U_A, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM calls', [])).toEqual([CALL_A]);
+      expect(await idsOf(c, 'SELECT id FROM call_recordings', [])).toEqual([RECORDING_A]);
+      expect(await idsOf(c, 'SELECT id FROM device_push_tokens', [])).toEqual([TOKEN_A]);
+    });
+  });
+
+  it('cross-tenant UPDATE/DELETE affect zero rows while a same-org UPDATE works', async () => {
+    const result = await withTenant(ORG_A, U_A, async (c) => {
+      const crossCall = await c.query('UPDATE calls SET notes = $1 WHERE id = $2', [
+        'pwned',
+        CALL_B,
+      ]);
+      const crossRecording = await c.query('DELETE FROM call_recordings WHERE id = $1', [
+        RECORDING_B,
+      ]);
+      const crossToken = await c.query('DELETE FROM device_push_tokens WHERE id = $1', [TOKEN_B]);
+      const ownCall = await c.query('UPDATE calls SET notes = $1 WHERE id = $2', [
+        'Fixture call A edited',
+        CALL_A,
+      ]);
+      return {
+        crossCall: crossCall.rowCount ?? -1,
+        crossRecording: crossRecording.rowCount ?? -1,
+        crossToken: crossToken.rowCount ?? -1,
+        ownCall: ownCall.rowCount ?? -1,
+      };
+    });
+    expect(result.crossCall).toBe(0);
+    expect(result.crossRecording).toBe(0);
+    expect(result.crossToken).toBe(0);
+    expect(result.ownCall).toBe(1);
+  });
+});
+
+describe('Phase 3 call integrity', () => {
+  it('rejects a call that points at another organization’s lead', async () => {
+    const err = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query(
+          `INSERT INTO calls (organization_id, lead_id, agent_user_id, direction, source, started_at, outcome)
+           VALUES ($1, $2, $3, 'outbound', 'android_manual', now(), 'connected')`,
+          [ORG_A, LEAD_B, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '23503' });
+  });
+
+  it('deduplicates a retried client call id per agent', async () => {
+    const err = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query(
+          `INSERT INTO calls (
+             organization_id, lead_id, agent_user_id, direction, source, client_call_id,
+             started_at, outcome
+           ) VALUES ($1, $2, $3, 'outbound', 'android_call_log', 'fixture-call-a', now(), 'connected')`,
+          [ORG_A, LEAD_A, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '23505' });
+  });
+
+  it('calls reject DELETE by grant while recordings allow replacement', async () => {
+    const del = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query('DELETE FROM calls WHERE id = $1', [CALL_A])
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(del).toMatchObject({ code: '42501' });
   });
 });

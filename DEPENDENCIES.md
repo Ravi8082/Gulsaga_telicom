@@ -1,6 +1,13 @@
 # Dependencies and licences
 
-Last updated: 2026-10-30, during Phase 1 verification.
+Last updated: 2026-10-31, during Phase 3 verification.
+
+## Ownership
+
+The Vaani CRM work in this repository is proprietary to **Ravi Pal (https://github.com/Ravi8082), India**;
+see [LICENSE](LICENSE). That ownership covers our code, schema, design and text. It does **not** cover the
+dependencies below — nobody can relicense a third-party component, so each keeps its own licence and notice
+and those notices must ship with any distribution of this software.
 
 ## The rule
 
@@ -83,24 +90,56 @@ Tooling (dev-only): `typescript` (Apache-2.0), `prettier` (MIT), `jest` + `ts-je
 native binaries. A CI runner or deployment host must match the build architecture, or
 `npm run db:up` and password hashing will fail at startup rather than at install time.
 
+## Android dependencies
+
+`apps/android` is a separate Gradle build; `scripts/check-licenses.mjs` does not see it. The
+`:app:checkLicenses` task walks the **release runtime** and **debug unit-test** classpaths, resolves each
+POM's licence, and fails outside MIT / ISC / BSD-2 / BSD-3 / 0BSD / Apache-2.0 / OFL-1.1.
+
+Runtime (all Apache-2.0 or MIT unless noted): AndroidX core/activity/lifecycle/navigation/Compose
+(Apache-2.0), Material 3 and Material Icons (Apache-2.0), WorkManager (Apache-2.0),
+`androidx.security:security-crypto` (Apache-2.0), OkHttp 4.12 (Apache-2.0), kotlinx.serialization and
+coroutines (Apache-2.0), Firebase BOM / Firebase Messaging (**Android SDK License**, see below). Test-only:
+JUnit 4.13.2 (**EPL-1.0**, not packaged into the APK) and kotlinx-coroutines-test (Apache-2.0).
+
+Reviewed exceptions, printed by the gate on every run:
+
+| Artifact                                       | Declared licence                            | Why it is accepted                                                                                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Firebase / Google Play services, `Android-SDK` | Android Software Development Kit License    | Not an open-source licence, but it explicitly permits redistribution inside an Android app. Used only for optional FCM push; nothing Firebase-specific is required to build or run. |
+| `com.google.guava:listenablefuture:1.0`        | POM omits licence; artifact is Apache-2.0   | Empty placeholder republished by Google, reached transitively through `androidx.concurrent`.                                                                                        |
+| `org.hamcrest:hamcrest-core:1.3`               | POM omits licence; artifact is BSD-3-Clause | Test-only, reached through JUnit 4.                                                                                                                                                 |
+
+EPL-1.0/EPL-2.0 are accepted **only** on unit-test classpaths. If a future dependency brings EPL onto the
+runtime path the gate fails, which is the intended behaviour.
+
+The Kotlin compiler, AGP, Gradle and the Android SDK are build tools, not redistributed code.
+
 ## `npm audit` triage
 
-Current state: **15 findings — 7 low, 2 moderate, 4 high, 2 critical.** `npm audit fix` was run
-and produced no resolvable changes; every remaining fix requires a major-version bump, and
-`npm audit fix --force` was **not** run. Decisions:
+Current state on 2026-10-31: **29 findings — 4 low, 19 moderate, 4 high, 2 critical.** `npm audit fix`
+produces no resolvable non-breaking changes, and `npm audit fix --force` was **not** run. Note that the
+count rose from 15 during Phase 1 because npm began reporting the full `jest`/`babel-jest`/`glob`/`minimatch`
+transitive tree; none of those are shipped runtime code.
 
-| Package                                                  | Severity           | Reachable in Phase 1?                                                                                                                                                                                   | Decision                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tinypool`, `vitest`, `@vitest/mocker`                   | critical, moderate | No — test tooling only, never installed on a server                                                                                                                                                     | Accept for Phase 1. Upgrade to vitest 5 in Phase 2 (major; config and mock API changes).                                                                                                                                                                                                                                                     |
-| `multer`, `@nestjs/platform-express`                     | high               | **No.** Verified by grep: no `FileInterceptor`, `UploadedFile`, `multer` or `AnyFilesInterceptor` anywhere in `apps/api/src`. There is no upload endpoint, so the fileFilter DoS path cannot be reached | Accept for Phase 1. This becomes a real obligation the moment CSV import (Phase 2) adds an upload route — fix it before then.                                                                                                                                                                                                                |
-| `zod`                                                    | high               | Partially — it validates every request body. The advisory is memory exhaustion on _oversized constrained collections_                                                                                   | Accept for Phase 1 with a mitigation note: every collection schema in `packages/shared/src/schemas.ts` is bounded (`pipelineStages` max 8, `workingHours.days` max 7, `pagination.pageSize` max 100, strings carry max lengths). Migrate to zod 4 in Phase 2; it is a breaking change (`errorMap` → `error`) that touches every schema file. |
-| `next`, `postcss`                                        | moderate, high     | Build-time / framework. The postcss advisory concerns CSS stringify output, not user data                                                                                                               | Accept for Phase 1. Next 16 is a major upgrade; schedule with the React upgrade.                                                                                                                                                                                                                                                             |
-| `jest`, `create-jest`, `@jest/*`, `deepmerge`, `ts-jest` | low                | No — dev-only                                                                                                                                                                                           | Accept. npm's suggested "fix" is a downgrade to jest 25, which is worse.                                                                                                                                                                                                                                                                     |
+| Package                                                                          | Severity           | Reachable in Phase 3?                                                                                                                                                                                                                               | Decision                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tinypool`, `vitest`, `@vitest/mocker`                                           | critical, moderate | No — test tooling only, never installed on a server                                                                                                                                                                                                 | Accept; upgrade to vitest 5 is a major with config/mock changes.                                                                                                                                                                                                     |
+| `multer`, `@nestjs/platform-express`                                             | high               | **No.** Verified by grep: no `FileInterceptor`, `UploadedFile`, `multer` or `AnyFilesInterceptor` in `apps/api/src`. The recording endpoint reads a raw audio body and validates size/MIME itself, so the multer fileFilter DoS path is not reached | Accept. Re-check if any multipart upload is introduced.                                                                                                                                                                                                              |
+| `zod`                                                                            | high               | Partially — it validates every request body. The advisory is memory exhaustion on _oversized constrained collections_                                                                                                                               | Accept with mitigation: every collection schema is bounded (`pipelineStages` max 8, `workingHours.days` max 7, `pagination.pageSize` max 100, call-sync entries bounded, strings carry max lengths). Migrate to zod 4 is a breaking change across every schema file. |
+| `next`, `postcss`                                                                | moderate, high     | Build-time / framework. The postcss advisory concerns CSS stringify output, not user data                                                                                                                                                           | Accept. Next 16 is a major upgrade; schedule with the React upgrade.                                                                                                                                                                                                 |
+| `jest`, `create-jest`, `@jest/*`, `glob`, `minimatch`, `babel-*`, `test-exclude` | low–moderate       | No — dev-only                                                                                                                                                                                                                                       | Accept. npm's suggested "fix" for several is a downgrade; not taken.                                                                                                                                                                                                 |
 
-None of the acceptances above are a claim that the vulnerability is imaginary. Each is recorded
-with the specific reason it does not affect the Phase 1 attack surface, and the two that are
-time-bombed for Phase 2 (multer, zod) are called out in the Phase 1 report as work that must be
-done before the feature that makes them reachable.
+None of the acceptances above is a claim that the vulnerability is imaginary. Each records why it does not
+affect the current attack surface. The zod and multer entries must be re-reviewed before any file-upload
+surface (S3 recordings, CSV upload server-side) is added.
+
+## Android licence tooling
+
+The Android gate is implemented in [apps/android/app/build.gradle.kts](apps/android/app/build.gradle.kts)
+and runs in the `android` CI job. It differs from the Node gate in one way worth knowing: it resolves POMs
+from the Gradle cache, so an offline build checks only what is already resolved. A clean CI checkout
+resolves everything first.
 
 ## Local Postgres version skew — read this before trusting a green test run
 

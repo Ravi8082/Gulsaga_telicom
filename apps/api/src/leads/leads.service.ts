@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { Injectable } from '@nestjs/common';
@@ -32,6 +32,7 @@ import type { AuthContext, AuthedRequest } from '../common/auth.types';
 import { auditRequestMeta } from '../common/request-meta';
 import { AuditService } from '../audit/audit.service';
 import { DbService } from '../db/db.service';
+import { PushService } from '../devices/push.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import {
   canAssignLeads,
@@ -187,6 +188,7 @@ export class LeadsService {
     private readonly db: DbService,
     private readonly audit: AuditService,
     private readonly webhooks: WebhooksService,
+    private readonly push: PushService,
   ) {}
 
   // -------------------------------------------------------------------- reads
@@ -760,6 +762,7 @@ export class LeadsService {
   ): Promise<LeadDetail> {
     const orgId = requireOrg(auth);
     const scope = leadScopeFilter(auth, resolveLeadScope(auth));
+    let assignedTo: string | null = null;
 
     const detail = await this.db.withTenant(orgId, auth.userId, async (client) => {
       const current = await this.loadScoped(client, scope, leadId);
@@ -783,6 +786,7 @@ export class LeadsService {
         'UPDATE leads SET owner_user_id = $1, team_id = $2 WHERE organization_id = $3 AND id = $4',
         [owner?.user_id ?? null, teamId, orgId, leadId],
       );
+      assignedTo = owner?.user_id ?? null;
       await this.insertActivity(
         client,
         orgId,
@@ -804,6 +808,17 @@ export class LeadsService {
     });
 
     void this.dispatch(orgId, auth.userId, 'lead.assigned', detail);
+    // Lock-screen notifications never carry a name or number; the app loads the
+    // lead after the agent opens it.
+    if (assignedTo && assignedTo !== auth.userId) {
+      void this.push
+        .sendToUser(orgId, assignedTo, {
+          title: 'New lead assigned',
+          body: 'A lead was assigned to you. Open the app to see it.',
+          data: { type: 'lead_assigned', leadId },
+        })
+        .catch(() => undefined);
+    }
     return detail;
   }
 

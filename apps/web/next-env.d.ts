@@ -1,6 +1,3 @@
-// Copyright (c) 2026 Vaani CRM
-// SPDX-License-Identifier: UNLICENSED
-
 /// <reference types="next" />
 /// <reference types="next/image-types/global" />
 /// <reference path="./.next/types/routes.d.ts" />

@@ -55,6 +55,37 @@ jobs:
         if: always()
         run: npm run db:down
 
+  android:
+    name: Android assemble, unit tests, licence gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-36
+            build-tools;36.0.0
+            platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble, test and enforce licences
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:checkLicenses
+
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaani-debug-apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+
   images:
     name: Build the API and web images
     runs-on: ubuntu-latest

@@ -2,7 +2,13 @@
   "name": "vaani-crm",
   "version": "0.1.0",
   "private": true,
-  "description": "Vaani CRM - an India-first, call-led sales CRM. Phase 1 foundation and Phase 2 lead slice.",
+  "description": "Vaani CRM - an India-first, call-led sales CRM. Phase 1 foundation, Phase 2 lead slice and Phase 3 calling core.",
+  "license": "UNLICENSED",
+  "author": "Ravi Pal (https://github.com/Ravi8082), India",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ravi8082/Gulsaga_telicom.git"
+  },
   "engines": {
     "node": ">=22"
   },

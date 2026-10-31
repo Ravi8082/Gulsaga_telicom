@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import fs from 'node:fs';
@@ -6,9 +6,10 @@ import path from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
+import express from 'express';
 import request from 'supertest';
 import { CookieAccessInfo } from 'cookiejar';
-import type { AuthResponse, OrganizationDetail } from '@vaani/shared';
+import { RECORDING_MAX_BYTES, type AuthResponse, type OrganizationDetail } from '@vaani/shared';
 import { AppModule } from '../../src/app.module';
 import { CSRF_COOKIE } from '../../src/common/cookies';
 import { AllExceptionsFilter } from '../../src/common/errors.filter';
@@ -35,7 +36,10 @@ const PASSWORD = 'MonsoonDrive2026';
 
 export async function createApi(): Promise<Api> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+  app.use('/api/v1/calls', express.raw({ type: 'audio/*', limit: RECORDING_MAX_BYTES }));
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new AllExceptionsFilter(app.get(JsonLogger)));

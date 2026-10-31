@@ -2,6 +2,8 @@
   "name": "@vaani/shared",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
+  "author": "Ravi Pal (https://github.com/Ravi8082), India",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [

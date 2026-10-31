@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
@@ -46,6 +46,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
       code = status === 429 ? 'RATE_LIMITED' : status === 401 ? 'UNAUTHORIZED' : code;
       if (status === 429) message = 'Too many attempts. Try again in a moment.';
+    } else if (
+      exception &&
+      typeof exception === 'object' &&
+      'type' in exception &&
+      typeof (exception as { status?: unknown }).status === 'number'
+    ) {
+      // body-parser rejects a malformed or oversized request body with a plain
+      // error carrying a status, not a Nest HttpException.
+      const bodyError = exception as { type?: unknown; status: number };
+      if (bodyError.status >= 400 && bodyError.status < 500) {
+        status = bodyError.status;
+        if (bodyError.type === 'entity.too.large') {
+          code = 'PAYLOAD_TOO_LARGE';
+          message = 'That upload is larger than the 25 MB limit.';
+        } else {
+          code = 'INVALID_REQUEST';
+          message = 'The request body could not be read.';
+        }
+      }
     } else if (exception && typeof exception === 'object' && 'code' in exception) {
       const pgError = exception as PgError;
       if (pgError.code === '23505') {

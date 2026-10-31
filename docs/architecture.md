@@ -1,21 +1,24 @@
 # Vaani CRM — Architecture
 
-Phase 1 (foundation) plus the Phase 2 vertical slice: leads, the pipeline board, CSV import and outbound
-webhooks. Everything described here exists in this repository and is covered by the tests named in
-[docs/phase-1-report.md](phase-1-report.md) and [docs/phase-2-report.md](phase-2-report.md). Features that
-are deliberately absent are listed at the end so nobody mistakes a folder for a capability.
+Phase 1 (foundation), the Phase 2 vertical slice (leads, pipeline, CSV import, outbound webhooks) and the
+Phase 3 calling core (calls, consented recordings, My Day, Team and Operations, the Android app).
+Everything described here exists in this repository and is covered by the tests named in
+[docs/phase-1-report.md](phase-1-report.md), [docs/phase-2-report.md](phase-2-report.md) and
+[docs/phase-3-report.md](phase-3-report.md). Features that are deliberately absent are listed at the end
+so nobody mistakes a folder for a capability.
 
 ## 1. Repository layout
 
 npm workspaces, strict TypeScript everywhere, no framework-generated ORM artefacts.
 
-| Workspace         | Name            | Purpose                                                                                                                                           |
-| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`        | `@vaani/api`    | NestJS 11 HTTP API. Auth, organisations, members, invitations, audit log, public forms, leads, pipelines, CSV imports, outbound webhooks, health. |
-| `apps/web`        | `@vaani/web`    | Next.js 15 App Router. Public marketing site, auth screens, onboarding wizard, app shell, leads, pipeline board, import wizard.                   |
-| `packages/shared` | `@vaani/shared` | Zod schemas, permission matrix, plan catalogue, Indian phone normalisation, lead constants, copy constants. Browser + server.                     |
-| `packages/db`     | `@vaani/db`     | SQL migrations, migrate/seed scripts, RLS tests.                                                                                                  |
-| `scripts/`        | —               | `dev-db.mjs` (embedded PostgreSQL), `check-licenses.mjs` (licence gate), `add-headers.mjs` (copyright headers).                                   |
+| Workspace         | Name            | Purpose                                                                                                                                                                          |
+| ----------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`        | `@vaani/api`    | NestJS 11 HTTP API. Auth, organisations, members, invitations, audit log, public forms, leads, pipelines, CSV imports, webhooks, calls, recordings, dashboards, devices, health. |
+| `apps/web`        | `@vaani/web`    | Next.js 15 App Router. Public site, auth and onboarding, app shell, leads, pipeline, import, My Day, Team, Operations.                                                           |
+| `apps/android`    | `com.vaani.crm` | Native Kotlin/Compose agent app: My Day, one-tap dial, wrap-up, call-log sync, recording upload, Team, Operations.                                                               |
+| `packages/shared` | `@vaani/shared` | Zod schemas, permission matrix, plan catalogue, Indian phone normalisation, call constants, copy constants. Browser + server + Android contract.                                 |
+| `packages/db`     | `@vaani/db`     | SQL migrations, migrate/seed scripts, RLS tests.                                                                                                                                 |
+| `scripts/`        | —               | `dev-db.mjs` (embedded PostgreSQL), `check-licenses.mjs` (licence gate), `add-headers.mjs` (copyright headers).                                                                  |
 
 `apps/api` runs with a global prefix of `api/v1` ([main.ts:34](../apps/api/src/main.ts#L34)). There is
 no REST resource outside that prefix except the two health endpoints, which are also under it
@@ -27,9 +30,9 @@ no REST resource outside that prefix except the two health endpoints, which are 
 Request
   └─ RequestContextMiddleware        assigns requestId, emits the single "request" log line on finish
       └─ ThrottlerGuard              default 120 req/min, overridden per route
-          └─ AuthGuard               reads vaani_at, verifies HS256 JWT, populates request.auth
+          └─ AuthGuard               verifies the vaani_at cookie JWT or an Authorization: Bearer token
               └─ PermissionsGuard    @RequirePermissions(...) all-of, @RequireAnyPermissions(...) any-of
-                  └─ CsrfGuard       Origin allow-list, then double-submit token for authenticated mutations
+                  └─ CsrfGuard       Origin allow-list, then double-submit token for cookie mutations
                       └─ ZodValidationPipe   parses the body with a @vaani/shared schema
                           └─ Service         DbService.withTenant / withIdentity
   Any thrown AppError → AllExceptionsFilter → { requestId, code, message } with the HTTP status
@@ -47,20 +50,22 @@ Guard order is declared in [app.module.ts:32-38](../apps/api/src/app.module.ts#L
 
 ## 3. Data model
 
-23 tables across 11 migrations in [packages/db/migrations](../packages/db/migrations).
+26 tables across 13 migrations in [packages/db/migrations](../packages/db/migrations).
 
 | Group    | Tables                                                                                                                                 |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity | `users`, `sessions`, `auth_tokens`                                                                                                     |
+| Identity | `users`, `sessions`, `auth_tokens`, `device_push_tokens`                                                                               |
 | Tenancy  | `organizations`, `teams`, `roles`, `permissions`, `role_permissions`, `organization_members`, `invitations`, `data_retention_policies` |
 | Audit    | `audit_logs`                                                                                                                           |
 | Billing  | `subscription_plans`, `subscriptions`                                                                                                  |
 | Public   | `demo_requests`, `contact_messages`                                                                                                    |
 | Sales    | `pipelines`, `pipeline_stages`, `leads`, `lead_activities`, `lead_imports`, `webhook_endpoints`, `webhook_deliveries`                  |
+| Calling  | `calls`, `call_recordings`                                                                                                             |
 
-RLS is `ENABLE`d **and** `FORCE`d on the 17 tenant-scoped tables: the 10 above plus the seven sales tables
+RLS is `ENABLE`d **and** `FORCE`d on the 20 tenant-scoped tables: the 10 above plus the seven sales tables
 ([0006_rls.sql](../packages/db/migrations/0006_rls.sql),
-[0010_leads_rls.sql](../packages/db/migrations/0010_leads_rls.sql)). `sessions`, `auth_tokens`,
+[0010_leads_rls.sql](../packages/db/migrations/0010_leads_rls.sql)) and the three Phase 3 tables
+([0013_calls_rls.sql](../packages/db/migrations/0013_calls_rls.sql)). `sessions`, `auth_tokens`,
 `permissions`, `subscription_plans`, `demo_requests` and `contact_messages` are not tenant tables and have
 no policies.
 
@@ -76,17 +81,25 @@ to every lead query. The database still guarantees tenant isolation, which is th
 depend on application code.
 
 Three tables are append-only by grant: `lead_activities` and `webhook_deliveries` have `SELECT, INSERT` only,
-and `audit_logs` keeps its Phase 1 restriction. Import batches are mutable because preview → commit updates
-one row; the original file is never stored, only the normalized candidate rows in `lead_imports.rows`
+`calls` has `SELECT, INSERT, UPDATE` (wrap-ups are corrected after the fact) and no DELETE, and `audit_logs`
+keeps its Phase 1 restriction. Import batches are mutable because preview → commit updates one row; the
+original file is never stored, only the normalized candidate rows in `lead_imports.rows`
 ([0011_import_batches.sql](../packages/db/migrations/0011_import_batches.sql)).
+
+`calls` has a composite foreign key `(organization_id, lead_id)` to `leads (organization_id, id)`, so even
+a missed application check cannot attach a call to another tenant's lead. `call_recordings` and
+`device_push_tokens` carry the same organization column and policy. The call-log sync path deliberately
+never writes a row for a number that does not match one of the caller's own leads — the API counts it as
+`discarded` and the number is not placed in the audit metadata, the request log or the database
+([calls.service.ts:400-520](../apps/api/src/calls/calls.service.ts#L400-L520)).
 
 ### Database roles
 
-| Role             | Used by                        | Reach                                                                                                                                               |
-| ---------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vaani_app`      | tenant data path               | tenant tables only, through RLS policies (Phase 2 adds the seven sales tables; `lead_activities` and `webhook_deliveries` are insert-and-read only) |
-| `vaani_auth`     | identity path (login, refresh) | `users`, `sessions`, `auth_tokens`, plus narrow read policies on `organizations`, `roles`, `invitations` needed to build a session                  |
-| `vaani_platform` | reserved, unused in Phase 1    | `BYPASSRLS` — no code connects as this role                                                                                                         |
+| Role             | Used by                        | Reach                                                                                                                                                                                                                                            |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vaani_app`      | tenant data path               | tenant tables only, through RLS policies (Phase 2 adds the seven sales tables; Phase 3 adds `calls`, `call_recordings`, `device_push_tokens`; `lead_activities`, `webhook_deliveries` and `calls` are not freely mutable — see the grants above) |
+| `vaani_auth`     | identity path (login, refresh) | `users`, `sessions`, `auth_tokens`, plus narrow read policies on `organizations`, `roles`, `invitations` needed to build a session                                                                                                               |
+| `vaani_platform` | reserved, unused in Phase 1    | `BYPASSRLS` — no code connects as this role                                                                                                                                                                                                      |
 
 The split is enforced by grants in [0007_grants.sql](../packages/db/migrations/0007_grants.sql); the
 identity pool physically cannot read `audit_logs`.
@@ -126,6 +139,12 @@ one place, [lead-access.ts](../apps/api/src/leads/lead-access.ts). `team` means 
 a team I am an active member of"; membership is read from `organization_members` inside the same tenant
 transaction, so a stale permission list cannot widen the query.
 
+Calls use the same idea in [call-access.ts](../apps/api/src/calls/call-access.ts): the caller's
+`calls.view.*` permission decides whether they see their own calls, their team's calls or the whole
+workspace. Writes are narrower than reads — a create is accepted only for a lead the caller can already
+see, and an update or recording upload is accepted only for a call whose `agent_user_id` is the caller.
+Recording downloads follow the read scope and are audited.
+
 CSV import follows the same contract in two steps: `POST /imports/preview` validates and stores the
 normalized rows on a `lead_imports` row (`status = 'preview'`), and `POST /imports/:id/commit` re-reads that
 row `FOR UPDATE` inside one tenant transaction, inserting leads with
@@ -142,6 +161,11 @@ row `FOR UPDATE` inside one tenant transaction, inserting leads with
   archive/restore), `/app/pipeline` (one column per stage, per-card stage moves) and `/app/import`
   (browser CSV parse → preview → commit). Each is permission-gated with `StateDenied` when the caller holds
   none of `leads.view.own|team|all`.
+- Phase 3 screens: `/app` is My Day (today's queue, overdue follow-ups, agent call metrics, recent calls);
+  `/app/team` shows per-member open leads, due/overdue follow-ups, calls, connect rate and talk time;
+  `/app/operations` shows the funnel, source mix and call volume for a selectable window. Access follows
+  the same permissions as the API (`org.view`; `reports.view` or `calls.view.team`; both `reports.view`
+  and `calls.view.all`).
 - The sidebar marks call queue, follow-ups, tasks, conversations, quotations, incentives, performance and
   AI coach as **Coming soon** rather than linking to empty pages
   ([app-shell.tsx](../apps/web/src/components/app/app-shell.tsx)).
@@ -164,29 +188,58 @@ row `FOR UPDATE` inside one tenant transaction, inserting leads with
   are read by `id` through `form.elements` ([lib/form-values.ts](../apps/web/src/lib/form-values.ts)).
   Extending this to a Next.js `metadata`-driven autofill allow-list is still open work.
 
+### Android app
+
+`apps/android` is a single-module Kotlin app (`com.vaani.crm`, minSdk 26, target 36) using Compose,
+Navigation, WorkManager, OkHttp and kotlinx.serialization. It shares no code with the web app; the API is
+the contract. Base URL comes from the `vaaniApiBase` Gradle property, default
+`http://10.0.2.2:3001/api/v1` (the emulator's host loopback), and cleartext is permitted only for that
+host plus `localhost`/`127.0.0.1` in the debug manifest.
+
+- **Session.** Bearer access + refresh tokens are stored in `EncryptedSharedPreferences`. A `401` clears
+  the session and returns to login; refresh rotates the pair and the server revokes the old refresh token.
+- **Calling.** A queue card launches `ACTION_DIAL` with the lead's E.164 number — the app does not place
+  the call itself and cannot record cellular audio. The active-call card stays on screen until the agent
+  opens the wrap-up sheet.
+- **Wrap-up.** Outcome, disposition, notes and next follow-up are queued as a `PendingWrapUp` with a stable
+  `clientCallId` (`android-<uuid>`). A successful POST clears it; an `IOException`, `5xx` or `429` keeps it
+  and shows "N wrap-ups waiting"; a `4xx` payload is dropped rather than retried forever.
+- **Call-log sync.** `CallLogScanner` reads `CallLog.Calls` under `READ_CALL_LOG` for the window since the
+  last sync (the first sync looks back 30 days, later runs overlap by one day) and sends those entries.
+  Matching happens **on the server**, against the caller's leads: anything else is counted as discarded
+  and never stored. De-duplication is the server's `client_call_id` unique index.
+- **Work.** `CallLogSyncWorker` runs periodically (6 h) and one-time with a network constraint. My Day also
+  flushes pending wrap-ups after a successful load and on "Sync now".
+- **Push.** `PushRegistrar` registers an FCM token when Firebase is configured; without
+  `google-services.json` the app reports that push is not configured. Local follow-up reminders use
+  `NotificationManager`.
+
 ## 6. Shared contracts
 
 `@vaani/shared` is imported by the API, the web app **and** the DB seed script, so a permission key,
 plan code or schema shape cannot drift between tiers. Notable pieces:
 
-- [permissions.ts](../packages/shared/src/permissions.ts) — 20 permission keys, 6 system roles, the role
-  → permission matrix, labels (en/hi) and `ASSIGNABLE_ROLES`. `owner` receives all 20; `admin` and
-  `manager` receive `leads.view.all` + `leads.assign`; `team_lead` receives `leads.view.team` +
-  `leads.assign`; `agent` receives `org.view` + `leads.view.own`; `qa_reviewer` has no lead access.
+- [permissions.ts](../packages/shared/src/permissions.ts) — 26 permission keys, 6 system roles, the role
+  → permission matrix, labels (en/hi) and `ASSIGNABLE_ROLES`. `owner` receives all 26; `admin` and
+  `manager` receive every Phase 3 key; `team_lead` receives all six except `calls.view.all`; `agent`
+  receives `calls.log`, `calls.view.own`, `recordings.upload` and `recordings.listen`; `qa_reviewer` has
+  no call or recording permission yet.
 - [plans.ts](../packages/shared/src/plans.ts) — ₹ INR plan catalogue used by pricing pages and
   `GET /public/plans`.
 - [phone.ts](../packages/shared/src/phone.ts) — Indian mobile normalisation (strip separators, `+91`/`0`
   prefixes, 10-digit validation); the same function gates lead create/update and CSV import.
 - [schemas.ts](../packages/shared/src/schemas.ts) — every request body the API accepts, including
   `createLeadSchema`, `updateLeadSchema`, `leadListQuerySchema`, `moveLeadStageSchema`, `assignLeadSchema`,
-  `logActivitySchema`, `importRowsSchema` (max 2000 rows) and `createWebhookSchema`.
+  `logActivitySchema`, `importRowsSchema` (max 2000 rows), `createWebhookSchema`, `createCallSchema`,
+  `updateCallSchema`, `callLogSyncSchema`, `callListQuerySchema`, `registerPushTokenSchema` and
+  `operationsQuerySchema`.
 - [constants.ts](../packages/shared/src/constants.ts) — default pipeline stages, lead statuses, priorities,
-  outcomes, source keys and their labels.
+  outcomes, source keys, call directions/sources/recording states and their labels.
 
-`roles.manage`, `leads.export`, `qa.review`, `reports.view`, `integrations.manage` (webhook management),
-`api_keys.manage`, `data.export`, `billing.manage` are declared in the matrix **before** their full surfaces
-exist. `leads.*` and `integrations.manage` now have endpoints; the rest are still reserved names so Phase 3
-does not invent a parallel vocabulary.
+`roles.manage`, `leads.export`, `qa.review`, `reports.view` (dashboards only today), `integrations.manage`
+(webhooks only), `api_keys.manage`, `data.export` and `billing.manage` are declared in the matrix before
+their full surfaces exist. `leads.*`, `calls.*`, `recordings.*`, `integrations.manage` and `reports.view`
+now have endpoints; the rest are reserved names so Phase 4 does not invent a parallel vocabulary.
 
 ## 7. Tooling and environment
 
@@ -202,15 +255,19 @@ does not invent a parallel vocabulary.
   unless a matching entry in [license-exceptions.json](../license-exceptions.json) declares `devOnly`
   and a future expiry. See [DEPENDENCIES.md](../DEPENDENCIES.md).
 - CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs typecheck → tests → format check →
-  build → licence gate, then builds both Docker images, then `npm audit` (advisory only).
+  build → licence gate, then builds both Docker images, then `npm audit` (advisory only). A separate
+  `android` job sets up JDK 17 and the Android SDK, runs `:app:testDebugUnitTest`, `:app:assembleDebug`
+  and `:app:checkLicenses`, and uploads the debug APK. The Android licence gate checks the release runtime
+  and debug unit-test classpaths against the approved set; its three coordinate exceptions are documented
+  in [apps/android/app/build.gradle.kts](../apps/android/app/build.gradle.kts) and in the Phase 3 report.
 
-## 8. Not built yet (Phase 3+)
+## 8. Not built yet (Phase 4+)
 
-No call queue/dialler, no WhatsApp, no tasks/reminders, no reports/dashboards, no lead export, no API keys,
-no data export/delete jobs, no billing checkout, no uploads/S3 (so no CSV file storage — parsing happens in
-the browser), no AI/QA scoring, no Android app, no Redis/BullMQ worker (webhook delivery and jobs run
-in-process, best effort), no real SMTP transport (`MAIL_TRANSPORT=smtp` logs `mail.transport_missing` and
-queues nothing), no 2FA/SSO.
+No AI transcription/scoring/QA, no WhatsApp or email conversations, no tasks/reminders as first-class
+records, no lead export, no API keys, no data export/delete or retention jobs, no billing checkout, no
+S3/R2 uploads (recordings are written to local disk), no Redis/BullMQ worker (webhook delivery and jobs run
+in-process, best effort), no real SMTP transport, no 2FA/SSO, no push delivery configuration (the API stores
+FCM tokens but no Firebase project exists), and no Android on-device call recording.
 
 Webhook endpoints can be created, listed and deleted through the API, but there is **no web UI** for them and
 no endpoint that lists `webhook_deliveries`; the delivery table is read directly in SQL today. There is no

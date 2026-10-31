@@ -1,4 +1,4 @@
--- Copyright (c) 2026 Vaani CRM
+-- Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 -- SPDX-License-Identifier: UNLICENSED
 --
 -- RLS and grants for the Phase 2 tables. Same contract as 0006/0007:

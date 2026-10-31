@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { describe, expect, it } from 'vitest';
@@ -48,7 +48,15 @@ describe('permissionsForRole', () => {
   });
 
   it('sees the agent as the narrowest seat', () => {
-    expect(permissionsForRole('agent')).toEqual([PERMISSIONS.ORG_VIEW, PERMISSIONS.LEADS_VIEW_OWN]);
+    expect(permissionsForRole('agent')).toEqual([
+      PERMISSIONS.ORG_VIEW,
+      PERMISSIONS.LEADS_VIEW_OWN,
+      PERMISSIONS.CALLS_LOG,
+      PERMISSIONS.CALLS_VIEW_OWN,
+      PERMISSIONS.RECORDINGS_UPLOAD,
+      PERMISSIONS.RECORDINGS_LISTEN,
+    ]);
+    expect(roleHasPermission('agent', PERMISSIONS.CALLS_VIEW_TEAM)).toBe(false);
     expect(roleHasPermission('agent', PERMISSIONS.MEMBERS_INVITE)).toBe(false);
     expect(roleHasPermission('agent', PERMISSIONS.AUDIT_VIEW)).toBe(false);
   });

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 'use client';
@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   ArrowRightLeft,
+  BarChart3,
   ChevronDown,
   LayoutDashboard,
   Loader2,
@@ -17,6 +18,7 @@ import {
   Settings,
   ShieldCheck,
   Users,
+  UsersRound,
   X,
 } from 'lucide-react';
 import { PERMISSIONS, ROLE_LABELS, translate, type Locale, type Permission } from '@vaani/shared';
@@ -31,6 +33,8 @@ interface NavItem {
   key: string;
   icon?: typeof LayoutDashboard;
   permission?: Permission;
+  /** Every listed permission is required. */
+  permissions?: Permission[];
   anyPermission?: Permission[];
   comingSoon?: boolean;
 }
@@ -46,8 +50,18 @@ const WORKSPACE: NavItem[] = [
   { href: '/app/leads', key: 'nav.leads', anyPermission: LEAD_VIEWS },
   { href: '/app/pipeline', key: 'nav.pipeline', anyPermission: LEAD_VIEWS },
   { href: '/app/import', key: 'nav.importLeads', anyPermission: LEAD_VIEWS },
-  { href: '/app', key: 'nav.callQueue', comingSoon: true },
-  { href: '/app', key: 'nav.followUps', comingSoon: true },
+  {
+    href: '/app/team',
+    key: 'nav.team',
+    icon: UsersRound,
+    anyPermission: [PERMISSIONS.REPORTS_VIEW, PERMISSIONS.CALLS_VIEW_TEAM],
+  },
+  {
+    href: '/app/operations',
+    key: 'nav.operations',
+    icon: BarChart3,
+    permissions: [PERMISSIONS.REPORTS_VIEW, PERMISSIONS.CALLS_VIEW_ALL],
+  },
   { href: '/app', key: 'nav.tasks', comingSoon: true },
   { href: '/app', key: 'nav.conversations', comingSoon: true },
   { href: '/app', key: 'nav.quotations', comingSoon: true },
@@ -109,7 +123,9 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
     href === '/app' ? pathname === '/app' : pathname === href || pathname.startsWith(`${href}/`);
   const visibleWorkspace = WORKSPACE.filter(
     (item) =>
-      !item.anyPermission || item.anyPermission.some((permission) => permissions.has(permission)),
+      (!item.permission || permissions.has(item.permission)) &&
+      (!item.permissions || item.permissions.every((permission) => permissions.has(permission))) &&
+      (!item.anyPermission || item.anyPermission.some((permission) => permissions.has(permission))),
   );
 
   const nav = (
@@ -293,6 +309,26 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
         {mobileOpen ? (
           <div className="mb-6 rounded-2xl border border-line bg-raised/80 p-4 lg:hidden">
             {nav}
+            <div className="hairline mt-4 space-y-3 pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-ink">{me.user.fullName}</p>
+                  <p className="truncate text-[0.7rem] text-muted">{me.user.email}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <LocaleSwitcher locale={locale} />
+                  <ThemeToggle locale={locale} />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => signOut.mutateAsync().then(() => router.replace('/login'))}
+                className="btn-ghost btn-sm w-full justify-start"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                {translate(locale, 'auth.signOut')}
+              </button>
+            </div>
           </div>
         ) : null}
         {children}

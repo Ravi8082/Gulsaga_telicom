@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import type { Request } from 'express';
@@ -20,6 +20,8 @@ export interface AuthContext {
 
 export interface AuthedRequest extends Request {
   auth?: AuthContext;
+  /** How this request authenticated. CSRF double-submit applies to cookies only. */
+  authMethod?: 'cookie' | 'bearer';
   requestId: string;
 }
 

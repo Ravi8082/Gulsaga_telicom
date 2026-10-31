@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved. -->
+<!-- SPDX-License-Identifier: UNLICENSED -->
+<resources>
+    <style name="Theme.VaaniCRM" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/paper</item>
+    </style>
+</resources>

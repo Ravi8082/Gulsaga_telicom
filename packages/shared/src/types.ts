@@ -1,8 +1,11 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import type {
   ActivityKind,
+  CallDirection,
+  CallRecordingStatus,
+  CallSource,
   LeadOutcome,
   LeadPriority,
   LeadSourceKey,
@@ -45,6 +48,16 @@ export interface MeResponse {
 
 export interface AuthResponse extends MeResponse {
   csrfToken: string;
+}
+
+/** Token payload returned to the Android app. No cookies, no CSRF token. */
+export interface MobileAuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  /** Seconds until the access token expires. */
+  expiresIn: number;
+  refreshExpiresAt: string;
+  me: MeResponse;
 }
 
 export interface MemberRow {
@@ -260,6 +273,147 @@ export interface WebhookEndpointRow {
   lastFailureAt: string | null;
   failureCount: number;
   createdAt: string;
+}
+
+// ------------------------------------------------------------------- Phase 3
+export interface CallRecordingInfo {
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
+  consentConfirmedAt: string;
+  createdAt: string;
+}
+
+export interface CallRow {
+  id: string;
+  leadId: string;
+  leadName: string;
+  leadPhoneE164: string;
+  agentUserId: string;
+  agentName: string;
+  direction: CallDirection;
+  source: CallSource;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number;
+  outcome: LeadOutcome;
+  disposition: string | null;
+  notes: string | null;
+  recordingStatus: CallRecordingStatus;
+  nextFollowUpAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CallDetail extends CallRow {
+  recording: CallRecordingInfo | null;
+}
+
+export interface CallLogSyncItem {
+  index: number;
+  status: 'created' | 'duplicate' | 'discarded' | 'failed';
+  callId?: string;
+  leadId?: string;
+}
+
+export interface CallLogSyncResult {
+  received: number;
+  /** Entries whose number belongs to a lead in this organization. */
+  matched: number;
+  /** Personal numbers with no matching lead. Never stored, only counted. */
+  discarded: number;
+  duplicates: number;
+  failed: number;
+  items: CallLogSyncItem[];
+}
+
+export interface CallTotals {
+  calls: number;
+  connected: number;
+  /** 0–1, rounded to three decimals. */
+  connectRate: number;
+  talkTimeSeconds: number;
+}
+
+export interface MyDayQueueItem {
+  leadId: string;
+  name: string;
+  phoneE164: string;
+  stageName: string;
+  priority: LeadPriority;
+  nextFollowUpAt: string;
+  bucket: 'overdue' | 'due_today' | 'upcoming';
+  daysOverdue: number;
+  lastOutcome: LeadOutcome | null;
+}
+
+export interface MyDayDashboard {
+  date: string;
+  timezone: string;
+  queue: MyDayQueueItem[];
+  followUps: { dueToday: number; overdue: number; upcoming: number };
+  today: CallTotals;
+  /** Latest device sync for this agent, or null if they have never synced. */
+  lastCallSyncAt: string | null;
+}
+
+export interface TeamMemberMetrics {
+  userId: string;
+  name: string;
+  roleKey: SystemRole | null;
+  openLeads: number;
+  overdueFollowUps: number;
+  dueTodayFollowUps: number;
+  calls: number;
+  connected: number;
+  connectRate: number;
+  talkTimeSeconds: number;
+}
+
+export interface TeamDashboard {
+  date: string;
+  timezone: string;
+  members: TeamMemberMetrics[];
+  totals: CallTotals & { overdueFollowUps: number; unassignedOpen: number };
+  distribution: {
+    unassignedOpen: number;
+    lightestOpen: number;
+    heaviestOpen: number;
+    /** heaviestOpen − lightestOpen; zero means an even split. */
+    spread: number;
+  };
+}
+
+export interface OperationsFunnelRow {
+  stageId: string;
+  stageName: string;
+  category: StageCategory;
+  count: number;
+  valuePaise: number;
+}
+
+export interface OperationsSourceRow {
+  source: LeadSourceKey;
+  leads: number;
+  won: number;
+  /** won ÷ leads for this source in the range, 0–1. */
+  conversionRate: number;
+}
+
+export interface OperationsDashboard {
+  from: string;
+  to: string;
+  timezone: string;
+  kpis: CallTotals & {
+    leadsCreated: number;
+    wonLeads: number;
+    conversionRate: number;
+    avgTalkSeconds: number;
+    overdueFollowUps: number;
+  };
+  funnel: OperationsFunnelRow[];
+  sources: OperationsSourceRow[];
+  agents: TeamMemberMetrics[];
 }
 
 export interface ApiErrorBody {

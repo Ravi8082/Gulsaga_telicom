@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import fs from 'node:fs';
@@ -24,6 +24,10 @@ export interface AppConfig {
   mailFrom: string;
   mailboxDir: string;
   redisUrl: string;
+  recordingDir: string;
+  fcmProjectId: string | null;
+  fcmClientEmail: string | null;
+  fcmPrivateKey: string | null;
 }
 
 const bool = z.enum(['true', 'false']).transform((value) => value === 'true');
@@ -47,6 +51,10 @@ const schema = z.object({
   MAIL_FROM: z.string().min(3).default('Vaani CRM <no-reply@vaani.local>'),
   MAILBOX_DIR: z.string().min(1).default('var/mailbox'),
   REDIS_URL: z.string().optional().default(''),
+  RECORDING_DIR: z.string().min(1).default('var/recordings'),
+  FCM_PROJECT_ID: z.string().optional().default(''),
+  FCM_CLIENT_EMAIL: z.string().optional().default(''),
+  FCM_PRIVATE_KEY: z.string().optional().default(''),
 });
 
 export function findRepoRoot(start: string): string {
@@ -91,6 +99,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const mailboxDir = path.isAbsolute(value.MAILBOX_DIR)
     ? value.MAILBOX_DIR
     : path.resolve(root, value.MAILBOX_DIR);
+  const recordingDir = path.isAbsolute(value.RECORDING_DIR)
+    ? value.RECORDING_DIR
+    : path.resolve(root, value.RECORDING_DIR);
+
+  const fcmParts = [value.FCM_PROJECT_ID, value.FCM_CLIENT_EMAIL, value.FCM_PRIVATE_KEY];
+  const fcmConfigured = fcmParts.every((part) => part.length > 0);
+  if (!fcmConfigured && fcmParts.some((part) => part.length > 0)) {
+    throw new Error('FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY must be set together');
+  }
 
   return {
     nodeEnv: value.NODE_ENV,
@@ -111,6 +128,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mailFrom: value.MAIL_FROM,
     mailboxDir,
     redisUrl: value.REDIS_URL,
+    recordingDir,
+    fcmProjectId: fcmConfigured ? value.FCM_PROJECT_ID : null,
+    fcmClientEmail: fcmConfigured ? value.FCM_CLIENT_EMAIL : null,
+    fcmPrivateKey: fcmConfigured ? value.FCM_PRIVATE_KEY.replace(/\\n/g, '\n') : null,
   };
 }
 

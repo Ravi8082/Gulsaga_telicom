@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import fs from 'node:fs';
@@ -66,4 +66,5 @@ process.env.DATABASE_URL = withDatabase(required('DATABASE_URL'), dbName);
 process.env.AUTH_DATABASE_URL = withDatabase(required('AUTH_DATABASE_URL'), dbName);
 process.env.JWT_SECRET = 'test-only-secret-not-used-outside-jest-0000000000000000000000000000';
 process.env.MAILBOX_DIR = 'var/mailbox-test';
+process.env.RECORDING_DIR = 'var/recordings-test';
 process.env.REDIS_URL = '';

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved. -->
+<!-- SPDX-License-Identifier: UNLICENSED -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FAF6EC"
+        android:pathData="M34,30h9l11,33 11,-33h9L59,78h-10z" />
+    <path
+        android:fillColor="#C58820"
+        android:pathData="M66,30h10v10H66z" />
+</vector>

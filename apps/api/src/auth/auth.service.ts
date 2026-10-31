@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -122,8 +122,12 @@ export class AuthService {
   // ---------------------------------------------------------------- sessions
 
   async resolveSession(req: AuthedRequest): Promise<AuthContext | null> {
-    const accessToken = req.cookies?.[ACCESS_COOKIE] as string | undefined;
+    const header = req.header('authorization') ?? '';
+    const bearer = /^Bearer\s+(\S+)$/i.exec(header)?.[1] ?? null;
+    const cookieToken = req.cookies?.[ACCESS_COOKIE] as string | undefined;
+    const accessToken = bearer ?? cookieToken;
     if (!accessToken) return null;
+    req.authMethod = bearer ? 'bearer' : 'cookie';
 
     let payload: AccessTokenPayload;
     try {
@@ -422,6 +426,11 @@ export class AuthService {
 
   async refresh(req: AuthedRequest): Promise<AuthResult> {
     const refreshToken = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    return this.refreshWithToken(refreshToken ?? null, req);
+  }
+
+  /** Shared by the cookie flow and the Android app, which sends the token in the body. */
+  async refreshWithToken(refreshToken: string | null, req: AuthedRequest): Promise<AuthResult> {
     if (!refreshToken) throw new AppError(401, 'UNAUTHORIZED', 'Session expired. Sign in again.');
 
     const tokenHash = sha256Hex(refreshToken);
@@ -502,6 +511,23 @@ export class AuthService {
          OR ($2::text IS NOT NULL AND refresh_token_hash = $2::text)
        )`,
       [sessionId, refreshHash],
+    );
+  }
+
+  async revokeSession(sessionId: string): Promise<void> {
+    await this.db.identityQuery(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout'
+       WHERE id = $1 AND revoked_at IS NULL`,
+      [sessionId],
+    );
+  }
+
+  /** Used when an Android client still holds a refresh token but its access token is gone. */
+  async revokeRefreshToken(refreshToken: string): Promise<void> {
+    await this.db.identityQuery(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout'
+       WHERE refresh_token_hash = $1 AND revoked_at IS NULL`,
+      [sha256Hex(refreshToken)],
     );
   }
 

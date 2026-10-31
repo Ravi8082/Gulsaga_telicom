@@ -1,13 +1,18 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { z } from 'zod';
 import {
   BUSINESS_TYPE_KEYS,
+  CALL_DIRECTIONS,
+  CALL_LOG_SYNC_MAX_ENTRIES,
   LEAD_OUTCOMES,
   LEAD_PRIORITIES,
   LEAD_SOURCE_KEYS,
   LEAD_STATUSES,
+  MANUAL_CALL_SOURCES,
+  MAX_CALL_DISPOSITION_LENGTH,
+  MAX_CALL_NOTE_LENGTH,
   ONBOARDING_STEPS,
   SUPPORTED_LOCALES,
   TEAM_SIZE_KEYS,
@@ -432,5 +437,116 @@ export type LeadBoardQuery = z.infer<typeof leadBoardQuerySchema>;
 export type LogActivityInput = z.infer<typeof logActivitySchema>;
 export type ImportRowsInput = z.infer<typeof importRowsSchema>;
 export type CreateWebhookInput = z.infer<typeof createWebhookSchema>;
+
+// ------------------------------------------------------------------- Phase 3
+
+const callOutcomeSchema = z.enum(LEAD_OUTCOMES);
+const callDurationSchema = z.number().int().min(0).max(86_400);
+
+export const createCallSchema = z
+  .object({
+    leadId: z.string().uuid(),
+    direction: z.enum(CALL_DIRECTIONS).default('outbound'),
+    source: z.enum(MANUAL_CALL_SOURCES).default('web_manual'),
+    /** Stable id from the device so a retried wrap-up cannot create a second call. */
+    clientCallId: z.string().trim().min(1).max(128).optional(),
+    startedAt: isoDateTime,
+    endedAt: isoDateTime.optional(),
+    durationSeconds: callDurationSchema.default(0),
+    outcome: callOutcomeSchema,
+    disposition: blankToUndefined(MAX_CALL_DISPOSITION_LENGTH),
+    notes: blankToUndefined(MAX_CALL_NOTE_LENGTH),
+    nextFollowUpAt: isoDateTime.nullable().optional(),
+  })
+  .refine((value) => !value.endedAt || Date.parse(value.endedAt) >= Date.parse(value.startedAt), {
+    message: 'The call cannot end before it starts',
+    path: ['endedAt'],
+  });
+
+export const updateCallSchema = z.object({
+  outcome: callOutcomeSchema.optional(),
+  disposition: blankToUndefined(MAX_CALL_DISPOSITION_LENGTH),
+  notes: blankToUndefined(MAX_CALL_NOTE_LENGTH),
+  nextFollowUpAt: isoDateTime.nullable().optional(),
+});
+
+const callLogEntrySchema = z.object({
+  clientCallId: z.string().trim().min(1).max(128),
+  phone: z
+    .string()
+    .trim()
+    .min(10)
+    .max(20)
+    .refine((value) => toIndianE164(value) !== null, 'Not an Indian mobile number'),
+  direction: z.enum(CALL_DIRECTIONS),
+  startedAt: isoDateTime,
+  durationSeconds: callDurationSchema,
+  outcome: callOutcomeSchema,
+});
+
+/**
+ * Entries are intentionally loose at the batch level so one malformed row from a
+ * device cannot discard the other 199. Each entry is parsed on its own.
+ */
+export const callLogSyncSchema = z.object({
+  entries: z.array(z.unknown()).min(1).max(CALL_LOG_SYNC_MAX_ENTRIES),
+});
+
+export const callListQuerySchema = z.object({
+  leadId: z.string().uuid().optional(),
+  agentUserId: z.string().uuid().optional(),
+  outcome: callOutcomeSchema.optional(),
+  from: isoDateTime.optional(),
+  to: isoDateTime.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  sort: z.enum(['recent', 'oldest']).default('recent'),
+});
+
+const daySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'Enter a real date');
+
+export const operationsQuerySchema = z
+  .object({
+    from: daySchema.optional(),
+    to: daySchema.optional(),
+    teamId: z.string().uuid().optional(),
+    agentUserId: z.string().uuid().optional(),
+    source: leadSourceSchema.optional(),
+  })
+  .refine((value) => !value.from || !value.to || Date.parse(value.from) <= Date.parse(value.to), {
+    message: 'The end date must be on or after the start date',
+    path: ['to'],
+  });
+
+export const registerPushTokenSchema = z.object({
+  token: z.string().trim().min(16).max(4096),
+  platform: z.literal('android'),
+  deviceLabel: blankToUndefined(120),
+});
+
+export const unregisterPushTokenSchema = z.object({
+  token: z.string().trim().min(16).max(4096),
+});
+
+export const mobileRefreshSchema = z.object({
+  refreshToken: z.string().trim().min(20).max(200),
+});
+
+export const mobileLogoutSchema = z.object({
+  refreshToken: z.string().trim().min(20).max(200).optional(),
+});
+
+export type CreateCallInput = z.infer<typeof createCallSchema>;
+export type UpdateCallInput = z.infer<typeof updateCallSchema>;
+export type CallLogEntryInput = z.infer<typeof callLogEntrySchema>;
+export type CallLogSyncInput = z.infer<typeof callLogSyncSchema>;
+export type CallListQuery = z.infer<typeof callListQuerySchema>;
+export type OperationsQuery = z.infer<typeof operationsQuerySchema>;
+export type RegisterPushTokenInput = z.infer<typeof registerPushTokenSchema>;
+
+export { callLogEntrySchema };
 
 export { onboardingDataValues };

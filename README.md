@@ -1,30 +1,32 @@
 # Vaani CRM
 
 An India-first, call-led sales CRM for teams of 5–200 agents. This repository contains the
-**Phase 1 foundation** — the monorepo, database schema with row-level security, authentication and roles,
+**Phase 1 foundation** — monorepo, database schema with row-level security, authentication and roles,
 organization onboarding, the audit log, the public website and the design system — plus the **Phase 2 lead
-slice**: leads, the pipeline board, CSV import and outbound webhooks. What is deliberately absent is listed
-at the bottom of this file and in [`docs/phase-1-report.md`](docs/phase-1-report.md) and
-[`docs/phase-2-report.md`](docs/phase-2-report.md).
+slice** (leads, pipeline, CSV import, outbound webhooks) and the **Phase 3 calling core**: call records,
+consented recording sync, call-log privacy, My Day / Team / Operations and a native Android agent app.
+What is deliberately absent is listed at the bottom of this file and in the phase reports.
 
 Vaani CRM is an original product. It is not a copy of TeleCRM or any other CRM, and it shares
 no source, text, logo, branding or visual design with any of them.
 
 ## What is here
 
-| Path              | What it is                                                                                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`        | NestJS 11 API. Global prefix `api/v1`, argon2id passwords, rotating refresh tokens, double-submit CSRF, role permissions, audit log, public forms, leads, pipeline, CSV import, webhooks. |
-| `apps/web`        | Next.js 15 App Router. Public marketing site, auth pages, the onboarding wizard, the signed-in app shell, leads, pipeline board and import wizard.                                        |
-| `packages/shared` | Zod schemas, permissions matrix, plan definitions, phone normalisation, lead constants, locale constants. Single source of truth for both apps.                                           |
-| `packages/db`     | Eleven SQL migrations, row-level security policies, grants, the migrate/seed scripts and the RLS integration suite.                                                                       |
-| `scripts`         | Local embedded PostgreSQL, the license gate and the copyright-header tool.                                                                                                                |
+| Path              | What it is                                                                                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`        | NestJS 11 API. Global prefix `api/v1`, argon2id passwords, rotating refresh tokens, bearer + cookie auth, CSRF, permissions, audit, public forms, leads, pipeline, CSV import, webhooks, calls, recordings, dashboards, devices. |
+| `apps/web`        | Next.js 15 App Router. Public site, auth, onboarding, app shell, leads, pipeline, import, My Day, Team and Operations.                                                                                                           |
+| `apps/android`    | Native Kotlin/Compose agent app: My Day queue, one-tap dial, post-call wrap-up, call-log sync, consented recording upload, offline queue.                                                                                        |
+| `packages/shared` | Zod schemas, permissions matrix, plan definitions, phone normalisation, lead/call constants, locale constants. Shared contract across API, web and Android.                                                                      |
+| `packages/db`     | Thirteen SQL migrations, row-level security policies, grants, the migrate/seed scripts and the RLS integration suite.                                                                                                            |
+| `scripts`         | Local embedded PostgreSQL, the license gate and the copyright-header tool.                                                                                                                                                       |
 
 ## Prerequisites
 
 - Node.js 22 or newer (`npm --version` 10+).
 - npm only. This repository uses npm workspaces; do not use pnpm or yarn — the lockfile will diverge.
 - Docker is **optional**. `npm run db:up` starts a self-contained PostgreSQL for machines without Docker.
+- For the Android app only: JDK 17, Android SDK 36, and an emulator or API 26+ device.
 
 ## Setup (PowerShell)
 
@@ -36,7 +38,7 @@ Copy-Item .env.example .env
 notepad .env   # set JWT_SECRET to a unique 32+ character value before anything else
 
 npm ci
-npm run db:setup   # start PostgreSQL, apply the 11 migrations, load the reference seed
+npm run db:setup   # start PostgreSQL, apply the 13 migrations, load the reference seed
 npm run dev        # API on http://localhost:3001, web on http://localhost:3000
 ```
 
@@ -81,34 +83,54 @@ against any database whose name does not end in `_test`. It does not touch `vaan
 ## Product status
 
 Public site: home, features, pricing, integrations, use cases, security, help, contact, demo
-request, plus the legal pages (terms, privacy, cookies, DPA). The web build emits 35 routes
-(27 public/content pages plus app and auth screens).
+request, plus the legal pages (terms, privacy, cookies, DPA). The web build emits 36 routes.
 
-Signed-in: onboarding wizard (each step persisted server-side), workspace home, members, roles, audit
-log, plan, settings, **leads list and detail**, **pipeline board**, and **CSV import**.
+Signed-in: onboarding wizard (each step persisted server-side), My Day (`/app`), members, roles, audit
+log, plan, settings, **leads list and detail**, **pipeline board**, **CSV import**, **Team** and
+**Operations**.
 
 Lead visibility follows the role matrix: agents see their own leads, team leads see their team's, and
 admin/manager/owner see the whole organization. Leads carry a stage, status, priority, owner, deal value
 and next follow-up; every call, note, stage change and assignment appears on an append-only timeline.
 CSV import previews and validates in the browser, then commits server-side with per-organization phone
-dedupe. Outbound `lead.created` / `lead.assigned` / `lead.stage_changed` webhooks are signed with
-HMAC-SHA256.
+dedupe. Outbound webhooks are signed with HMAC-SHA256.
+
+Calling: an agent logs a wrap-up from the app or the API, idempotently by `clientCallId`. The Android app
+reads the device call log under `READ_CALL_LOG`, sends the window to `/calls/sync`, and the **server**
+stores only numbers matching that agent's own leads — everything else is discarded before storage. A
+recording is accepted only as an agent-selected audio file, ≤ 25 MB, with explicit consent. My Day, Team
+and Operations show queue, follow-ups, calls, connect rate and talk time.
 
 Roles implemented as a fixed matrix: owner, admin, manager, team_lead, agent, qa_reviewer.
 
-## Not built yet (deliberately out of Phase 3)
+## Not built yet (deliberately out of Phase 4)
 
-The call queue and dialler, tasks and reminders, WhatsApp and email conversations, reports/dashboards,
-lead export, API keys, webhook management UI, data export and deletion jobs, retention purge jobs, billing
-checkout, S3 uploads, AI scoring and QA, the Android app, Redis/BullMQ workers (webhook delivery is
-best-effort in-process), real SMTP (`MAIL_TRANSPORT=smtp` is documented but not implemented), 2FA/SSO and
-organization deletion. Hindi strings exist for role/plan labels and navigation, but the app screens are
-English-first.
+AI transcription/scoring/QA, WhatsApp and email conversations, tasks and reminders as records, lead
+export, API keys, webhook management UI, data export/deletion and retention purge jobs, billing checkout,
+S3/R2 storage (recordings are local disk), push delivery (no Firebase project configured), Redis/BullMQ
+workers (webhook delivery is best-effort in-process), real SMTP (`MAIL_TRANSPORT=smtp` is documented but
+not implemented), 2FA/SSO, organization deletion, and on-device call recording. Hindi strings exist for
+role/plan labels and navigation, but the app screens are English-first.
 
-Read [`docs/phase-2-report.md`](docs/phase-2-report.md) for what Phase 2 verified, what it did not, and the
-open items. Phase 3 does not start until you approve that report.
+Read [`docs/phase-3-report.md`](docs/phase-3-report.md) for what Phase 3 verified, what it did not, and
+the open items. The Phase 3 gate is operational: at least 10 real agents using the core calling workflow
+daily for two weeks before Phase 4. Phase 4 does not start until you approve that report.
 
-## Licence
+## Licence and ownership
 
-Proprietary. `UNLICENSED` — see the header on every source file. Third-party terms are listed
-in [`DEPENDENCIES.md`](DEPENDENCIES.md).
+**Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.**
+
+Vaani CRM is proprietary software. The full terms are in [LICENSE](LICENSE): the source code, database
+schema, API design, UI and visual design, product text, documentation, tests and the Android app belong to
+the owner, and publishing this repository grants nobody any right to copy, modify, distribute, sublicense,
+sell, host or rebrand it.
+
+Third-party libraries are the one exception, and they cannot be relicensed by anyone: they stay under
+their own licences and their notices must travel with any distribution. The complete inventory, the two
+OFL-1.1 font notices in `licenses/`, the build-time exceptions and the attribution for `caniuse-lite` are
+recorded in [DEPENDENCIES.md](DEPENDENCIES.md) and [license-exceptions.json](license-exceptions.json). The
+Android runtime exceptions (Android SDK licence for Firebase, plus two POM metadata cases) are documented
+in `apps/android/app/build.gradle.kts`.
+
+Every source file carries the copyright and `SPDX-License-Identifier: UNLICENSED` header;
+`npm run headers` adds it to any file that is missing one.

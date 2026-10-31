@@ -2,6 +2,8 @@
   "name": "@vaani/web",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
+  "author": "Ravi Pal (https://github.com/Ravi8082), India",
   "scripts": {
     "dev": "next dev -p 3000",
     "prebuild": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\"",

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import 'reflect-metadata';
@@ -6,7 +6,9 @@ import path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import express from 'express';
 import helmet from 'helmet';
+import { RECORDING_MAX_BYTES } from '@vaani/shared';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/errors.filter';
 import { JsonLogger } from './common/logger.service';
@@ -19,7 +21,10 @@ async function bootstrap(): Promise<void> {
     // The file is optional when the environment is provided by the platform.
   }
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    bodyParser: false,
+  });
   const config = app.get<AppConfig>(APP_CONFIG);
   const logger = app.get(JsonLogger);
 
@@ -30,6 +35,11 @@ async function bootstrap(): Promise<void> {
       crossOriginResourcePolicy: { policy: 'same-site' },
     }),
   );
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+  // Recording uploads are raw audio bodies, not JSON. The MIME allowlist and the
+  // 25 MB cap are enforced again in the calls service and by the database.
+  app.use('/api/v1/calls', express.raw({ type: 'audio/*', limit: RECORDING_MAX_BYTES }));
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');
   app.enableCors({

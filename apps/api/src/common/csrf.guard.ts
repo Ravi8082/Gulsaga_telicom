@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
 import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
@@ -28,6 +28,9 @@ export class CsrfGuard implements CanActivate {
     }
 
     if (!request.auth) return true;
+    // Bearer requests carry no ambient authority, so there is nothing for a
+    // cross-site page to borrow. The double-submit check stays for cookies.
+    if (request.authMethod === 'bearer') return true;
 
     const header = request.header('x-csrf-token');
     const cookie = request.cookies?.[CSRF_COOKIE] as string | undefined;

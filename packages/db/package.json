@@ -2,6 +2,8 @@
   "name": "@vaani/db",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
+  "author": "Ravi Pal (https://github.com/Ravi8082), India",
   "type": "module",
   "scripts": {
     "migrate": "node scripts/migrate.mjs",

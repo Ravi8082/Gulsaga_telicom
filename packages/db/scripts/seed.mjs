@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 //
 // Seeds reference data (permissions, system roles, plans) and, outside
@@ -696,6 +696,99 @@ async function seedLeads(client) {
   return inserted;
 }
 
+const DEMO_CALLS = [
+  {
+    lead: '9820011223',
+    hoursAgo: 2,
+    durationSeconds: 245,
+    outcome: 'interested',
+    disposition: 'Site visit',
+    notes: 'Wakad site visit booked for Sunday 11:00. Send the floor plan.',
+  },
+  {
+    lead: '9987334455',
+    hoursAgo: 20,
+    durationSeconds: 180,
+    outcome: 'callback',
+    disposition: 'Brochure',
+    notes: 'Wants the brochure before Friday. Call back at 11:00.',
+  },
+  {
+    lead: '9004556677',
+    hoursAgo: 5,
+    durationSeconds: 420,
+    outcome: 'interested',
+    disposition: 'Payment plan',
+    notes: 'Needs the payment plan for the video call.',
+  },
+  {
+    lead: '9711223344',
+    hoursAgo: 3,
+    durationSeconds: 0,
+    outcome: 'no_answer',
+    disposition: null,
+    notes: null,
+  },
+  {
+    lead: '9845566778',
+    hoursAgo: 1,
+    durationSeconds: 310,
+    outcome: 'connected',
+    disposition: 'Demo class',
+    notes: 'Demo class confirmed for Saturday.',
+  },
+];
+
+async function seedCalls(client) {
+  const users = await client.query('SELECT id, email FROM users');
+  const userIdByEmail = Object.fromEntries(users.rows.map((r) => [r.email, r.id]));
+  let inserted = 0;
+
+  for (const [index, call] of DEMO_CALLS.entries()) {
+    const lead = await client.query(
+      `SELECT l.id, l.organization_id, l.owner_user_id
+       FROM leads l
+       WHERE l.phone_e164 = $1
+       ORDER BY l.created_at
+       LIMIT 1`,
+      [`+91${call.lead}`],
+    );
+    if (!lead.rowCount) continue;
+    const row = lead.rows[0];
+    const agentId = row.owner_user_id ?? userIdByEmail['demo@vaani.local'];
+    if (!agentId) continue;
+
+    const result = await client.query(
+      `INSERT INTO calls (
+         organization_id, lead_id, agent_user_id, direction, source, client_call_id,
+         started_at, ended_at, duration_seconds, outcome, disposition, notes
+       ) VALUES (
+         $1,$2,$3,'outbound','android_call_log',$4,
+         now() - make_interval(hours => $5),
+         now() - make_interval(hours => $5) + make_interval(secs => $6),
+         $6,$7,$8,$9
+       )
+       ON CONFLICT (organization_id, agent_user_id, client_call_id)
+         WHERE client_call_id IS NOT NULL
+       DO NOTHING`,
+      [
+        row.organization_id,
+        row.id,
+        agentId,
+        `demo-call-${index + 1}`,
+        call.hoursAgo,
+        call.durationSeconds,
+        call.outcome,
+        call.disposition,
+        call.notes,
+      ],
+    );
+    if (result.rowCount) inserted += 1;
+  }
+
+  if (inserted > 0) console.log(`seeded ${inserted} demo calls`);
+}
+
 async function main() {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
@@ -717,6 +810,7 @@ async function main() {
     await client.query('BEGIN');
     await seedDemo(client, existing.rowCount > 0);
     await seedLeads(client);
+    await seedCalls(client);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);

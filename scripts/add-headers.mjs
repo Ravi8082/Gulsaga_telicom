@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Vaani CRM
+// Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 //
 // Adds the project copyright header to source files that are missing it.
@@ -20,15 +20,17 @@ const styles = {
   '.sql': 'sql',
 };
 
+const HOLDER = 'Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.';
+
 function header(style) {
   const year = 2026;
   if (style === 'line') {
-    return `// Copyright (c) ${year} Vaani CRM\n// SPDX-License-Identifier: UNLICENSED\n`;
+    return `// Copyright (c) ${year} ${HOLDER}\n// SPDX-License-Identifier: UNLICENSED\n`;
   }
   if (style === 'sql') {
-    return `-- Copyright (c) ${year} Vaani CRM\n-- SPDX-License-Identifier: UNLICENSED\n`;
+    return `-- Copyright (c) ${year} ${HOLDER}\n-- SPDX-License-Identifier: UNLICENSED\n`;
   }
-  return `/* Copyright (c) ${year} Vaani CRM\n * SPDX-License-Identifier: UNLICENSED\n */\n`;
+  return `/* Copyright (c) ${year} ${HOLDER}\n * SPDX-License-Identifier: UNLICENSED\n */\n`;
 }
 
 let updated = 0;

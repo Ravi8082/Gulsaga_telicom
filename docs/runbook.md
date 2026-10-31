@@ -10,6 +10,8 @@ noted where they differ.
 - **Docker is not required.** `npm run db:up` starts an embedded PostgreSQL so a machine without Docker
   still gets a working database. Docker is only needed for `docker-compose.yml`, which is described as
   unverified in [docs/phase-1-report.md](phase-1-report.md#3-implemented-but-not-verified).
+- For the Android app: **JDK 17** and the **Android SDK** with platform 36 / build-tools 36.0.0. The Gradle
+  wrapper pins 8.13. A working emulator or handset on API 26+ is needed to run it.
 
 ## 2. First-time setup
 
@@ -46,6 +48,8 @@ Open <http://localhost:3000>. The API is <http://localhost:3001/api/v1> with `GE
 | `MAIL_TRANSPORT`                                                  | `file`                                        | `smtp` is not implemented; it logs `mail.transport_missing`.                     |
 | `MAILBOX_DIR`                                                     | `var/mailbox`                                 | git-ignored, files written `0600`.                                               |
 | `REDIS_URL`                                                       | empty                                         | parsed, **never used** (webhook delivery and jobs run in-process).               |
+| `RECORDING_DIR`                                                   | `var/recordings`                              | where consented recording files are written (`0600`). Git-ignored.               |
+| `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`           | empty                                         | all set or all blank; blank disables push and the app reports it.                |
 
 `.env` is git-ignored. If you use this project for anything real, replace `JWT_SECRET` and all four
 database passwords before the first commit of a real deployment, and note that
@@ -70,6 +74,26 @@ database passwords before the first commit of a real deployment, and note that
 | `npm run license:check` | licence gate over `node_modules`, including scoped packages                          |
 | `npm run headers`       | add the copyright/SPDX header to any file missing it                                 |
 | `npm run verify`        | `typecheck && test && build && license:check` — the phase gate                       |
+
+### Android
+
+Run these from `apps/android` (bash; PowerShell uses `.\gradlew.bat`):
+
+```bash
+./gradlew :app:testDebugUnitTest      # 26 JVM tests
+./gradlew :app:assembleDebug          # debug APK at app/build/outputs/apk/debug/
+./gradlew :app:checkLicenses          # licence gate over the Android classpaths
+./gradlew :app:installDebug           # to a running emulator/device
+```
+
+The default API base is `http://10.0.2.2:3001/api/v1`, which is the emulator's alias for the host machine.
+Override it for a handset with `-PvaaniApiBase=http://<host-lan-ip>:3001/api/v1`; the debug build permits
+cleartext only for `10.0.2.2`, `localhost` and `127.0.0.1`, so a LAN IP needs the HTTPS API or a debug
+manifest change. Sign in with a seeded account (section 6) — the app uses `POST /auth/mobile/login`, not
+the browser cookie flow.
+
+If `services.gradle.org` is unreachable, the wrapper cannot download Gradle. Use a locally installed
+Gradle 8.13 (`gradle :app:assembleDebug`) instead of fighting the download.
 
 Tests need a running database and always create/replace `vaani_api_test` (`setup-env.ts` refuses any name
 that is not `vaani_*_test`, and rewrites `.env` URLs to point at it — your `vaani_dev` data is untouched).
@@ -145,9 +169,12 @@ that password or delete the row as above.
 ## 7. Known environment quirks
 
 - **PostgreSQL version skew.** Local and CI use embedded PostgreSQL **17.10**; `docker-compose.yml` and
-  the deployment target are PostgreSQL **16**. Nothing in Phase 1 or Phase 2 uses a version-specific
-  feature (migrations 0009–0011 are plain DDL), but do not conclude "it works on 16" from a green local run.
+  the deployment target are PostgreSQL **16**. Nothing in Phase 1–3 uses a version-specific feature
+  (migrations 0009–0013 are plain DDL), but do not conclude "it works on 16" from a green local run.
   Pin one version before the first real deployment.
+- **Android is emulator-tested only.** The app has not run on a physical handset or SIM. Emulator screenshots
+  are displayed scaled (a 1080×2400 device shown at 900×2000), so tap coordinates read from an image are
+  misleading; use `adb shell uiautomator dump` bounds for scripted taps.
 - **Docker is not installed on this machine**, but CI has built both images (`images` job) on
   `ubuntu-latest`. They have still never been **started**, and `docker-compose.yml` has not been run anywhere.
   Treat runtime behaviour as untested even though the builds succeed.
@@ -168,6 +195,9 @@ that password or delete the row as above.
    on `if: always()`.
 2. `images` — builds both Dockerfiles on `ubuntu-latest`. Builds are verified; running the images is not.
 3. `audit` — `npm audit --audit-level=high || true`, advisory, see `DEPENDENCIES.md`.
+4. `android` — JDK 17, Android SDK 36, `:app:testDebugUnitTest`, `:app:assembleDebug`,
+   `:app:checkLicenses`, then uploads `vaani-debug-apk`. **This job has not run on GitHub yet** — Phase 3
+   has not been pushed.
 
 `permissions: contents: read` is set at workflow level.
 
@@ -220,6 +250,24 @@ the HTTP status or the exception class only.
 `leads.view.own` only returns leads where `owner_user_id` is that user; `leads.view.team` adds leads on their
 active team. Assignment changes require `leads.assign`.
 
+**Call-log sync reports numbers as `discarded`.** Correct behaviour, not a bug: the server inserts a call only
+when the number matches one of the **signed-in agent's own non-archived leads**. A number owned by a
+teammate, an archived lead or an unknown number is counted as discarded and never stored. Separately,
+entries with an unparseable phone, a future start time or a start older than 90 days are dropped before
+counting, so `received` can exceed the other counters; that silent bucket is a known gap.
+
+**Recording upload returns `422 CONSENT_REQUIRED`.** The `x-recording-consent: confirmed` header is missing.
+The app sends it only after the agent ticks the confirmation; a direct API call must send it too. `413`
+means the file is over 25 MB; `422` with a `file` field means the MIME type is not in the audio allow-list.
+
+**`GET /calls/:id/recording` returns `404` after a redeploy.** The recording row is in PostgreSQL but the
+file is on the previous replica's local disk (`RECORDING_DIR`). Local-disk storage is a Phase 3 limitation;
+move to S3/R2 before running more than one API replica.
+
+**Push is not arriving.** `PushService` returns `skipped` when `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and
+`FCM_PRIVATE_KEY` are blank. This build has no Firebase project, so no push is expected; the app says
+"Push delivery is not configured in this build". Local follow-up reminders still work.
+
 ## 10. Inspecting Phase 2 data
 
 There is no web UI for import batches or webhook deliveries yet. Use `ADMIN_DATABASE_URL` (which bypasses
@@ -242,3 +290,34 @@ ORDER BY d.created_at DESC LIMIT 20;
 
 The CSV file itself is never stored. `lead_imports.rows` holds only the normalized candidate rows that were
 importable at preview time; committed batches keep them, and nothing purges old previews yet.
+
+## 11. Inspecting Phase 3 data
+
+Use `ADMIN_DATABASE_URL` (bypasses RLS — local/operator use only):
+
+```sql
+-- recent calls with agent, lead and recording state
+SELECT c.started_at, c.direction, c.source, c.outcome, c.duration_seconds,
+       u.full_name AS agent, l.name AS lead, c.recording_status
+FROM calls c
+JOIN users u ON u.id = c.agent_user_id
+JOIN leads l ON l.id = c.lead_id
+ORDER BY c.started_at DESC LIMIT 30;
+
+-- sync runs: counts only, no phone numbers
+SELECT created_at, actor_email, summary, metadata
+FROM audit_logs WHERE action = 'call.sync_run'
+ORDER BY created_at DESC LIMIT 20;
+
+-- recordings and consent evidence
+SELECT r.created_at, r.mime_type, r.size_bytes, r.consent_confirmed_at, r.storage_key
+FROM call_recordings r ORDER BY r.created_at DESC LIMIT 20;
+
+-- registered devices
+SELECT user_id, platform, device_label, created_at, last_seen_at
+FROM device_push_tokens ORDER BY created_at DESC;
+```
+
+Recording files are under `var/recordings/<org-id>/<call-id>-<uuid>.<ext>` (git-ignored). Deleting a row
+without deleting the file leaves an orphan; the API deletes both, so prefer the endpoint. There is no
+retention purge yet.
