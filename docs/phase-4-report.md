@@ -361,3 +361,7 @@ campaign was created through the form and deleted afterwards; the console was cl
 `401` on the unauthenticated `/auth/me` probe. The temporary account was disabled and its sessions removed.
 As in §3.1, this is not a pixel check — the in-app browser still refuses screenshots at a desktop width — so
 the visual pass of these pages remains outstanding.
+
+The work is committed and pushed as `aa2ab02`. GitHub Actions run 41401933281 is green on all four jobs:
+typecheck/test/build/licence against PostgreSQL 16, the Android build and unit tests, both Docker images, and
+the dependency advisory job.
