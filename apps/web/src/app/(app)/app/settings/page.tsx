@@ -103,7 +103,10 @@ export default function SettingsPage() {
       <Panel title="Not in settings yet">
         <ul className="space-y-2 text-sm leading-relaxed text-muted">
           <li>· Two-factor authentication — planned for Phase 7 alongside SSO.</li>
-          <li>· Call recording consent prompts and the dialler itself — Phase 3.</li>
+          <li>
+            · Push notifications — the device-token path is stored, but no Firebase project is
+            configured.
+          </li>
           <li>· Email and WhatsApp connector credentials — Phase 6.</li>
           <li>
             · Self-serve plan changes and invoices — Phase 7. Today plans are provisioned by us.
@@ -548,7 +551,7 @@ function WorkingHoursPanel({
   return (
     <Panel
       title="Working hours"
-      description="Stored for reminders, quiet hours and reporting cut-offs. Nothing sends yet — notification jobs are Phase 4."
+      description="Used for My Day ordering, quiet hours and reporting cut-offs. Push and email reminders are not built yet."
     >
       <form
         onSubmit={(event) => {
@@ -705,7 +708,7 @@ function RetentionPanel({ canManage }: { canManage: boolean }) {
   return (
     <Panel
       title="Data retention"
-      description="How long call recordings, transcripts and messages are kept. Shorter is safer; the job that deletes by policy ships in Phase 4, so these values are stored and enforced from then on."
+      description="How long call recordings, transcripts and messages are kept. Shorter is safer. Recording and message windows are enforced by a scheduled sweep; the transcript window is stored but no sweep runs yet."
     >
       <form
         onSubmit={(event) => {

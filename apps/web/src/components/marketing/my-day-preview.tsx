@@ -105,7 +105,7 @@ export function MyDayPreview() {
 
       <figcaption className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted">
         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warm" aria-hidden="true" />
-        Illustrative preview with sample data. This screen is part of the Phase 2 build, not a
+        Illustrative preview with sample data. My Day is a live screen; this is artwork, not a
         customer screenshot.
       </figcaption>
     </figure>
@@ -189,7 +189,7 @@ export function WrapUpPreview() {
       <figcaption className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted">
         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warm" aria-hidden="true" />
         Illustrative preview. The wrap-up form is the discipline that makes follow-up reporting
-        possible — Phase 2.
+        possible, and it ships today.
       </figcaption>
     </figure>
   );

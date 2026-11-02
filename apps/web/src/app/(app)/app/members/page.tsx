@@ -185,7 +185,7 @@ export default function MembersPage() {
             </p>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Suspension keeps the record and the audit trail; the account can no longer open this
-              workspace. Their leads stay assigned until you reassign them (Phase 2).
+              workspace. Their leads stay assigned until you reassign them.
             </p>
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <div className="min-w-0 flex-1">
@@ -234,8 +234,8 @@ export default function MembersPage() {
       <Invitations />
 
       <p className="text-xs leading-relaxed text-muted">
-        Removing a person from the organization entirely is not built yet — suspension is the Phase
-        1 control, and hard deletion is a DPDP-governed flow planned with data export in Phase 7.
+        Removing a person from the organization entirely is not built yet — suspension is the
+        control today, and hard deletion is a DPDP-governed flow planned with data erasure.
       </p>
     </div>
   );

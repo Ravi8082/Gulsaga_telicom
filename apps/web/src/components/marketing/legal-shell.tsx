@@ -26,10 +26,10 @@ export function LegalShell({
         <div className="mb-10 rounded-xl border border-warm/40 bg-warm-soft/40 px-5 py-4">
           <p className="text-sm font-semibold text-ink">Draft, pending legal review</p>
           <p className="mt-1.5 text-sm leading-relaxed text-ink/80">
-            These notices describe how the Phase 1 product behaves today. They have not been
-            reviewed by counsel and are not a substitute for an agreement signed before paid
-            production use. If you are evaluating Vaani CRM for a regulated business, request a
-            review copy through the contact page.
+            These notices describe how the product behaves today. They have not been reviewed by
+            counsel and are not a substitute for an agreement signed before paid production use. If
+            you are evaluating Vaani CRM for a regulated business, request a review copy through the
+            contact page.
           </p>
         </div>
         <div className="mx-auto max-w-3xl">

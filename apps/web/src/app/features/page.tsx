@@ -29,36 +29,39 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
     modules: [
       {
         name: 'My Day',
-        phase: 'Phase 2',
-        live: false,
-        body: 'One ordered list: calls due now, follow-ups at risk, new leads assigned to you, replies waiting.',
-        points: ['Priority score explains itself in one line', 'Nothing undated, nothing unowned'],
+        phase: 'Phase 3',
+        live: true,
+        body: 'One ordered queue: overdue follow-ups first, then today, then what is coming. Calls, connect rate and talk time for the signed-in agent.',
+        points: ['Priority order is explained on the page', 'Nothing undated, nothing unowned'],
       },
       {
         name: 'Leads and pipeline',
         phase: 'Phase 2',
-        live: false,
-        body: 'Lead records with source, owner, stage history and a timeline every handover can read.',
-        points: ['Stages configured per organization', 'Duplicate detection on phone number'],
+        live: true,
+        body: 'Lead records with source, owner, stage history and a timeline every handover can read, plus a drag-free pipeline board.',
+        points: [
+          'Duplicate phone numbers refused within an organization',
+          'Role scope decides whose leads you see',
+        ],
       },
       {
         name: 'Call queue and wrap-up',
-        phase: 'Phase 2',
-        live: false,
-        body: 'A dial-first queue with a 20-second structured wrap-up: outcome, next commitment, one note.',
+        phase: 'Phase 3',
+        live: true,
+        body: 'The Android app reads the device call log, the server keeps only calls to your own leads, and the agent records the outcome and next step.',
         points: [
-          'Click-to-dial with the number normalized to E.164',
+          'One-tap dial from the handset dialler',
           'No-call and busy outcomes tracked separately',
         ],
       },
       {
-        name: 'Follow-ups and tasks',
-        phase: 'Phase 3',
-        live: false,
-        body: 'Time-bound follow-ups that survive a shift change, plus personal tasks with reminders.',
+        name: 'Follow-up email',
+        phase: 'Phase 4',
+        live: true,
+        body: 'Send an email to the address stored on the lead, then see its real delivery result on the lead timeline and in the outbox.',
         points: [
-          'Sequences with quiet hours in IST',
-          'Overdue work escalates to the lead, not the bin',
+          'No recipient field, so the endpoint cannot be used as an open relay',
+          'WhatsApp and SMS are refused until a provider is connected',
         ],
       },
     ],
@@ -68,33 +71,33 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
     note: 'Control without theatre.',
     modules: [
       {
-        name: 'Distribution rules',
-        phase: 'Phase 3',
-        live: false,
-        body: 'Round-robin, least-open-lead, and skill or region weighting — versioned so you can see who changed what.',
+        name: 'Campaign distribution',
+        phase: 'Phase 4',
+        live: true,
+        body: 'Pick an audience and a set of agents, then start once: leads are split round-robin or kept with their current owner.',
         points: [
-          'Rules are reviewable, not vibes',
-          'New agent ramp: cap share for a defined window',
+          'Every transition is audited with the assigned count',
+          'Metrics come from calls actually placed, not stored counters',
         ],
       },
       {
         name: 'Reports',
         phase: 'Phase 3',
-        live: false,
-        body: 'Team and agent performance on call volume, reach, follow-up keeping and conversion by stage.',
+        live: true,
+        body: 'Team and Operations views over calls, connect rate, talk time, follow-ups, a stage funnel and a daily trend in the workspace timezone.',
         points: [
-          'Cut-offs on the organization’s working hours',
-          'Exports carry the same numbers the agent sees',
+          'Names, phones and notes never appear in the usage digest',
+          'Lead CSV export respects the same role scope as the list',
         ],
       },
       {
-        name: 'QA rubrics and disputes',
-        phase: 'Phase 5',
-        live: false,
-        body: 'Versioned scoring rubrics, blind calibration samples, and an agent dispute path with a written decision.',
+        name: 'QA scorecards',
+        phase: 'Phase 4',
+        live: true,
+        body: 'A human reviewer scores a call against a fixed six-item rubric with a 0–100 total and written notes.',
         points: [
-          'A score without a rubric version is not shown',
-          'Disputes change the record, not a spreadsheet',
+          'One review per call, visible with the call history',
+          'Versioned rubrics, calibration samples and disputes are not built',
         ],
       },
       {
@@ -114,38 +117,44 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
     note: 'Capture first, then the phone.',
     modules: [
       {
-        name: 'CSV and Excel import',
+        name: 'CSV import',
         phase: 'Phase 2',
-        live: false,
-        body: 'Column mapping, validation, dedupe and a downloadable error report on every row it refused.',
+        live: true,
+        body: 'Map columns, preview validation in the browser, then commit server-side with per-organization phone dedupe.',
         points: [
-          'Phone numbers normalized per destination country',
-          'Errors are rows you can fix, not a log file',
+          'Invalid rows are shown before anything is written',
+          'A single import is capped at 2,000 rows per batch',
         ],
       },
       {
-        name: 'Website forms and webhooks',
+        name: 'Outbound webhooks',
         phase: 'Phase 2',
-        live: false,
-        body: 'Signed inbound API plus an embeddable form snippet that lands leads in a chosen source.',
-        points: ['Replay protection on every webhook', 'Source attribution kept on the lead'],
+        live: true,
+        body: 'Signed HMAC-SHA256 delivery for lead events, with a secret shown once at creation.',
+        points: [
+          'Delivery is best-effort in-process today',
+          'A management UI and retry queue are not built',
+        ],
       },
       {
-        name: 'Ad-platform leads',
+        name: 'Inbound lead API and ad-platform leads',
         phase: 'Phase 6',
         live: false,
-        body: 'Meta and Google lead adapters. The interfaces are designed; access is not yet verified.',
+        body: 'No inbound API, embeddable snippet or Meta/Google adapter code exists yet; only the source labels do.',
         points: [
           'We publish status, not availability we do not have',
           'See the integrations page for honest labels',
         ],
       },
       {
-        name: 'Email',
+        name: 'Email and WhatsApp conversations',
         phase: 'Phase 6',
         live: false,
-        body: 'Gmail and Microsoft 365 connections, template sends with manual approval, and reply threading.',
-        points: ['No bulk cold sending', 'Templates need a human approve per campaign'],
+        body: 'Gmail and Microsoft 365 connections, template sends with manual approval, reply threading, and WhatsApp sending.',
+        points: [
+          'Follow-up email alone is live today',
+          'WhatsApp and SMS need a provider before they can send',
+        ],
       },
     ],
   },
@@ -184,17 +193,17 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
         name: 'Audit log',
         phase: 'Phase 1',
         live: true,
-        body: 'Actor, action, target and a request id for the changes that matter — readable by owners, admins and reviewers.',
-        points: ['Paginated, filterable, exportable on Scale', 'Never contains raw phone numbers'],
+        body: 'Actor, action, target and a request id for the changes that matter — readable by owners and admins.',
+        points: ['Paginated and filterable', 'CSV export of the audit trail is not built'],
       },
       {
         name: 'Retention controls',
-        phase: 'Phase 1',
+        phase: 'Phase 4',
         live: true,
-        body: 'Set how long recordings, transcripts and messages are kept before they are deleted by policy.',
+        body: 'Set how long recordings and follow-up messages are kept before the scheduled sweep deletes them.',
         points: [
           'Defaults favour the shorter window',
-          'Changes are audited with the old and new value',
+          'The transcript window is stored, but no transcript sweep runs yet',
         ],
       },
     ],
@@ -221,7 +230,7 @@ export default function FeaturesPage() {
       <PageHero
         eyebrow="Product"
         title="A call-led CRM, module by module"
-        lede="This page doubles as our build map. Cards marked live are running in Phase 1; everything else carries the phase that ships it, because a feature you cannot verify is a feature you should not be sold."
+        lede="This page doubles as our build map. Cards marked live are running in this repository and covered by its test suite; everything else carries the phase it is planned for, because a feature you cannot verify is a feature you should not be sold."
       >
         <div className="flex flex-wrap gap-3">
           <Link href="/pricing" className="btn-primary btn-sm">
@@ -333,15 +342,15 @@ export default function FeaturesPage() {
           </table>
         </div>
         <p className="mt-4 text-xs leading-relaxed text-muted">
-          Custom roles are a Phase 2 item. Until then a role is one of these six, and the matrix
+          Custom roles are not built yet. Until they are, a role is one of these six, and the matrix
           above is what the server checks on every request.
         </p>
       </section>
 
       <CtaBand
-        eyebrow="Try the foundation"
-        title="Phase 1 is usable today"
-        body="Create an organization, invite your team, and watch the onboarding, roles and audit log work on real data. The calling modules land on top of it in Phase 2."
+        eyebrow="Try it on your own leads"
+        title="The core floor is live"
+        body="Create an organization, invite your team, import a CSV and call from the Android app. Calls, follow-up email, campaigns and QA scorecards run on real data; everything priced as later is marked on this page."
       />
     </>
   );

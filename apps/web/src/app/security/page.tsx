@@ -182,9 +182,10 @@ export default function SecurityPage() {
             This is a security decision as much as a product one. Every keystroke logger, screen
             capture on a loop, and ambient microphone read widens the blast radius of a breach and
             gives an employer a file on people who cannot refuse it. We record what a call was
-            about, who owned it, and what was promised next — not whether someone’s mouse moved. If
-            your compliance regime genuinely needs recorded calls, that module ships in Phase 4 with
-            disclosure prompts and consent metadata on every recording.
+            about, who owned it, and what was promised next — not whether someone’s mouse moved.
+            Call recordings are accepted only with an explicit consent checkbox and a retention
+            window; that checkbox is evidence of a click, not the call-recording notice Indian law
+            requires you to give.
           </p>
           <div className="mt-6 flex flex-wrap gap-4 text-sm">
             <Link href="/legal/privacy" className="link-quiet">

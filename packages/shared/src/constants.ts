@@ -190,8 +190,7 @@ export const ONBOARDING_STEP_COPY: Record<
   },
   pipeline: {
     title: 'Set up your pipeline',
-    description:
-      'Name the stages your deals move through. The pipeline board itself ships in Phase 2.',
+    description: 'Name the stages your deals move through. These drive the pipeline board.',
     optional: true,
   },
   working_hours: {
@@ -207,12 +206,13 @@ export const ONBOARDING_STEP_COPY: Record<
   },
   email_integration: {
     title: 'Connect email when you are ready',
-    description: 'Email sending ships in Phase 6. Skip now and connect later from settings.',
+    description:
+      'Follow-up email sends today through the platform relay. Connecting your own mailbox ships in Phase 6.',
     optional: true,
   },
   import_leads: {
     title: 'Import leads',
-    description: 'CSV import with column mapping ships in Phase 2. You can add sample leads then.',
+    description: 'CSV import with column mapping and row-level validation is available now.',
     optional: true,
   },
   privacy_settings: {
@@ -310,8 +310,9 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     key: 'website_forms',
     name: 'Website lead forms',
     category: 'Lead capture',
-    status: 'phase_2',
-    detail: 'Signed webhook API and an embeddable form snippet.',
+    status: 'phase_6',
+    detail:
+      'No embeddable snippet or inbound lead endpoint exists yet. Signed outbound webhooks and CSV import work today.',
   },
   {
     key: 'csv_import',
@@ -367,7 +368,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     name: 'WhatsApp click-to-chat',
     category: 'Messaging',
     status: 'phase_6',
-    detail: 'Opens a wa.me link with an approved template. Delivery is never assumed.',
+    detail: 'Will open a wa.me link with an approved template. Delivery is never assumed.',
   },
   {
     key: 'whatsapp_business',

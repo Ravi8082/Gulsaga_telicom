@@ -50,7 +50,7 @@ const GROUPS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How long is a call recording kept?',
-        a: 'You choose, per organization, in retention settings — recordings, transcripts and message history each have their own window, and the change is recorded in the audit log.',
+        a: 'You choose, per organization, in retention settings — recordings, transcripts and message history each have their own window, and the change is recorded in the audit log. Recording and message windows are enforced by a scheduled sweep; the transcript window is stored but has no sweep yet.',
       },
       {
         q: 'Do you log phone numbers?',
@@ -66,7 +66,7 @@ export default function HelpPage() {
       <PageHero
         eyebrow="Help"
         title="Answers for the first week"
-        lede="The help center grows with the product. Right now it covers what Phase 1 actually ships: accounts, roles, invitations, organizations and data settings. Everything else gets answered by a person."
+        lede="The help center grows with the product. It covers accounts, roles, invitations, organizations, data settings, calling and leads; anything missing gets answered by a person."
       />
 
       {GROUPS.map((group, index) => (

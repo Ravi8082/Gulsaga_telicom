@@ -55,8 +55,9 @@ GitHub Actions run 41198455621 — all four jobs green (6m55s)
   a code comment.
 - `recordings_delete_expired(batch_size)` is `SECURITY DEFINER` (retention is the one job that must see every
   tenant at once), revocable from PUBLIC, granted only to `vaani_app`, and returns the storage keys of the rows
-  it deleted so the matching files can be removed. The service refuses a batch size that would sweep the whole
-  table at once.
+  it deleted so the matching files can be removed. The CLI, config and queue cap the batch at 1–1000; the
+  service itself does not reject a large batch, so a scheduled run over a small table can still remove every
+  expired row in one pass (which is the intent of the 25-batch loop, not a safety brake).
 
 ### 2.2 Queues and throttling
 
@@ -207,8 +208,8 @@ and dropped invitations and password resets. It now has a real transport:
 - `apps/api/test/mail-smtp.spec.ts` runs a real SMTP listener in-process: it checks the delivered
   To/Subject/body/From, exercises AUTH PLAIN/LOGIN, proves a bad password blocks startup, proves a production
   relay without TLS blocks startup, and proves a failed send is logged by code with no recipient or secret in
-  the log. `npm run verify` exits 0 with 174 tests at that point (47 shared + 33 db + 94 api; 175 after §8),
-  and the licence gate passes.
+  the log. `npm run verify` exits 0 with 174 tests at that point (47 shared + 33 db + 94 api), and the licence
+  gate passes. The current tree stands at 191 tests (§10).
 - `nodemailer` ships under **MIT-0** in every published version, which the licence gate rejected. MIT-0 is MIT
   minus the attribution clause, so it adds no obligation to a proprietary build; it is now in the approved set
   with the reasoning recorded in `DEPENDENCIES.md`. Say so if you want the gate to reject it anyway — the
@@ -272,9 +273,10 @@ The two 4D surfaces that §8 left open are now built, with the boundaries stated
   WhatsApp and SMS are refused with `503 PROVIDER_NOT_CONFIGURED` before anything is written; they are shown
   disabled in the composer rather than pretending to send. Sending requires `follow_ups.send` (owner, admin,
   manager, team lead and agent) and is throttled to 20 per minute.
-- The recipient is always the address stored on the lead — the request carries only subject and body, so the
-  endpoint cannot be used as an open relay to an arbitrary address. The lead must be inside the caller's lead
-  scope and not archived; a lead without an email is a `422`, not a silent no-op.
+- The recipient is always the address stored on the lead — the request carries the lead id, channel, subject
+  and body, and no recipient field at all, so the endpoint cannot be used as an open relay to an arbitrary
+  address. The lead must be inside the caller's lead scope and not archived; a lead without an email is a
+  `422`, not a silent no-op.
 - The transport answer is recorded honestly: `sent` with a provider reference, or `failed` with the error code,
   in both cases with the same message body. A duplicate send is a new message row, and every attempt lands on
   the lead timeline and the audit trail (`follow_up.sent` / `follow_up.failed`) with neither the address nor the
@@ -295,8 +297,10 @@ The two 4D surfaces that §8 left open are now built, with the boundaries stated
   appear in My Day immediately. `pause`, `resume` and `complete` are guarded transitions — an illegal move is a
   `409 INVALID_STATE`, and an audience with no matching open leads is a `422 NO_MATCHING_LEADS`.
 - Every transition is audited (`campaign.started` with the assigned count, then `campaign.paused` /
-  `campaign.resumed` / `campaign.completed`). Per-agent call, connect and assignment counts are read from the
-  real `calls` rows, not maintained counters, so the board cannot drift from the call log.
+  `campaign.resumed` / `campaign.completed`). The campaign's assigned, called and connected counts are computed
+  from `campaign_leads` joined to the real `calls` rows (latest call per assigned lead), not from maintained
+  counters, so the board cannot drift from the call log. Metrics are per campaign; the board does not break
+  them down per agent.
 - Web: `/app/campaigns` creates campaigns (with a one-shot confirmation before Start, because it reassigns
   leads), shows status, progress and metrics, and expands to the assigned leads with owner and last outcome.
   The nav entry only appears for roles holding `campaigns.manage`.
@@ -338,12 +342,13 @@ RECORDING_REQUIRED`) when the call has no recording, instead of sending nothing 
   is never overwritten by a machine run.
 - **QA rubric:** exactly six fixed items (greeting, needs, accuracy, consent, next step, etiquette) so scores
   compare across reviewers; the schema rejects duplicates or a partial list, and the API stores the reviewer's
-  user id and display name. Audit rows carry `call.analysed` (provider only) and `qa.reviewed` (score only);
-  transcripts and notes deliberately never enter the audit log.
+  user id (the display name is joined from `users` at read time). Audit rows carry `call.analysed` (provider
+  only) and `qa.reviewed` (score only); transcripts and notes deliberately never enter the audit log.
 - **Web:** the lead detail page gains a call-intelligence panel listing the lead's recent calls. It shows the
-  demo banner when the provider is the stub, hides **Analyse** unless the user holds `calls.analyse` and a
-  provider is configured, renders summary, sentiment, suggested disposition and score, collapses the transcript,
-  and offers the six-item QA form to `qa.review` holders (read-only for everyone else).
+  demo banner when the provider is the stub, hides **Analyse** from users without `calls.analyse`, and shows it
+  disabled with a "not configured" notice when no provider is set. It renders summary, sentiment, suggested
+  disposition and score, collapses the transcript, and offers the six-item QA form only to `qa.review` holders;
+  everyone else sees an existing review's score if a review was already recorded.
 - **Tests.** `apps/api/test/call-intelligence.spec.ts` (7 tests) proves the unconfigured 503, the production
   stub refusal at config load, the full demo analysis plus exactly one audit row that does not contain the call
   notes, permission refusals and cross-tenant 404s, a QA review with a failed consent item, the partial-checklist
@@ -353,7 +358,8 @@ RECORDING_REQUIRED`) when the call has no recording, instead of sending nothing 
   compliance-sensitive pipeline in.
 
 `npm run verify` exits 0 at **191 tests** (49 shared / 33 database RLS / 109 API), with the typecheck, build and
-licence gate green, and the web build emits 37 routes including `/app/follow-ups` and `/app/campaigns`.
+licence gate green. Next's build table emits 37 routes including `/app/follow-ups` and `/app/campaigns`; the
+`.next` tree holds 39 route files because `/` and `/_not-found` are built as well.
 A **structural** walkthrough of the two new screens was run against the production build as a temporary owner
 of Meridian Realty: the nav entries appear for the right roles, `/app/follow-ups` renders its empty state and
 channel filter, the campaign form loads the real pipeline stages, sources and active members, and a draft

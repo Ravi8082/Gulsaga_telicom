@@ -185,8 +185,8 @@ export function PricingCards({ showCompare = true }: { showCompare?: boolean }) 
             </tbody>
           </table>
           <p className="mt-4 text-xs leading-relaxed text-muted">
-            Limits are enforced in the product as each module ships. Billing checkout itself is a
-            Phase 7 item; during the pilot, plans are provisioned by the team.
+            Limits are catalogue values today; enforcement lands with the billing module. Checkout
+            itself is a Phase 7 item, and plans are provisioned by the team during the pilot.
           </p>
         </div>
       ) : null}

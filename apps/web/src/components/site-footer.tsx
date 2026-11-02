@@ -48,7 +48,7 @@ export function SiteFooter() {
             © {new Date().getFullYear()} Ravi Pal · {SITE_NAME}. Built in India for Indian sales
             teams.
           </p>
-          <p>Prices in INR, excluding GST. 14-day trial. No card required during Phase 1.</p>
+          <p>Prices in INR, excluding GST. 14-day trial. No card required during the pilot.</p>
         </div>
       </div>
     </footer>

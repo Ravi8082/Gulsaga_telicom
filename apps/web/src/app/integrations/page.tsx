@@ -11,7 +11,7 @@ const LEGEND: { status: IntegrationStatus; meaning: string }[] = [
   {
     status: 'phase_2',
     meaning:
-      'Built as part of the core CRM work in Phase 2: our own webhook signature, form snippet and importer. No third-party access required.',
+      'Built as part of the core CRM work in Phase 2: our own signed webhooks and CSV importer. No third-party access required.',
   },
   {
     status: 'phase_6',
@@ -102,7 +102,7 @@ export default function IntegrationsPage() {
       <CtaBand
         eyebrow="No badge wall"
         title="Built on the connectors we can prove"
-        body="Phase 2 gives you a signed webhook and a CSV importer that behaves the same way every time — which is worth more than twenty logos."
+        body="Today you get a signed webhook and a CSV importer that behave the same way every time — which is worth more than twenty logos."
       />
     </>
   );

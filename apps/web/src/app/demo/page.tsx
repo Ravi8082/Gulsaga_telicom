@@ -21,7 +21,7 @@ const EXPECTATIONS = [
   {
     icon: ShieldCheck,
     title: 'We show what exists',
-    body: 'A walkthrough of Phase 1 on a live workspace, plus the build map for the calling modules. No scripted mockups passed off as product.',
+    body: 'A walkthrough of the live workspace — leads, the call queue, dashboards, campaigns and QA — plus the build map for what is still planned. No scripted mockups passed off as product.',
   },
 ];
 
@@ -31,7 +31,7 @@ export default function DemoPage() {
       <PageHero
         eyebrow="Book a walkthrough"
         title="Twenty minutes, on what is real"
-        lede="Twenty minutes on a live workspace: the organization model, roles, invitation flow and audit log that run today, plus a straight answer about which modules are still on the roadmap."
+        lede="Twenty minutes on a live workspace: the organization model, roles, invitations, leads, calls and dashboards that run today, plus a straight answer about which modules are still on the roadmap."
       />
 
       <section className="container-page grid gap-10 py-12 lg:grid-cols-[1.05fr_0.95fr]">

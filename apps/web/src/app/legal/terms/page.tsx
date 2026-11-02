@@ -12,11 +12,13 @@ export default function TermsPage() {
     <LegalShell eyebrow="Legal" title="Terms of service" updated="30 October 2026">
       <LegalSection title="1. The state of this product">
         <p>
-          Vaani CRM is offered as a pilot while it is being built. Phase 1 provides authentication,
-          organizations, roles, invitations, onboarding, an audit log, retention settings and this
-          website. Modules described on the features page with a future phase number are commitments
-          of intent, not contracted deliverables, and dates may move. If we cancel one, we will say
-          so rather than let it age quietly on a roadmap.
+          Vaani CRM is offered as a pilot while it is being built. It currently provides
+          authentication, organizations, roles, invitations, onboarding, an audit log, retention
+          settings, leads and pipeline, CSV import, the Android call queue and wrap-up, dashboards,
+          follow-up email, campaign distribution, QA scorecards and this website. Modules described
+          on the features page with a future phase number are commitments of intent, not contracted
+          deliverables, and dates may move. If we cancel one, we will say so rather than let it age
+          quietly on a roadmap.
         </p>
       </LegalSection>
 
@@ -103,7 +105,8 @@ export default function TermsPage() {
 
       <LegalSection title="8. AI output">
         <p>
-          Transcripts, summaries and coach suggestions are machine-generated aids. A human remains
+          When AI analysis is enabled, transcripts, summaries and suggestions are machine-generated
+          aids; it is disabled until a provider is configured for the deployment. A human remains
           accountable for what is said to a customer, what is scored in QA, and how an incentive is
           paid. Do not treat a model’s draft as a commitment your company has made.
         </p>
@@ -111,8 +114,8 @@ export default function TermsPage() {
 
       <LegalSection title="9. Ending the agreement">
         <p>
-          You may stop at any time. Before you do, export your data; export tooling ships with the
-          reporting phase, and until then ask us and we will give you your records in a
+          You may stop at any time. Before you do, export your data; lead CSV export is available
+          today, and for a full tenant export ask us and we will give you your records in a
           machine-readable form. On termination we delete tenant data within the window stated in
           the addendum, except what we must keep to meet a legal obligation.
         </p>

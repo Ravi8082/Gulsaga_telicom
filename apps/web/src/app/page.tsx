@@ -27,7 +27,7 @@ const FACTS = [
   },
   {
     title: 'English and हिंदी in one build',
-    body: 'Interface strings ship in both languages, with light and dark themes and keyboard-first navigation.',
+    body: 'Interface strings ship in both languages, with light and dark themes and visible focus states on every control.',
     state: 'Live today',
   },
 ];
@@ -56,34 +56,35 @@ const FAIRNESS = [
   {
     icon: Scale,
     title: 'Distribution you can explain',
-    body: 'Round-robin and least-open-lead rules are visible, versioned, and applied the same way to every agent on the floor.',
+    body: 'A campaign is split round-robin or kept with current owners, chosen once at start, and every transition is audited with the assigned count.',
   },
   {
     icon: Users,
     title: 'Scoring a human reviews',
-    body: 'AI transcribes and drafts the wrap-up; QA is a rubric a person scores, with calibration samples and a dispute path.',
+    body: 'QA is a fixed six-item rubric a person scores, visible with the call history. AI transcription stays off until a provider is configured.',
   },
 ];
 
 const ROADMAP = [
   { label: 'Organizations, roles & audit', phase: 'Phase 1 · live' },
   { label: 'Authentication and onboarding', phase: 'Phase 1 · live' },
-  { label: 'Leads, pipeline, call queue', phase: 'Phase 2' },
-  { label: 'CSV import and webhooks', phase: 'Phase 2' },
-  { label: 'Follow-up sequences & tasks', phase: 'Phase 3' },
+  { label: 'Leads, pipeline, call queue', phase: 'Phases 2–3 · live' },
+  { label: 'CSV import and webhooks', phase: 'Phase 2 · live' },
+  { label: 'Android app for the floor', phase: 'Phase 3 · live' },
+  { label: 'Dashboards, follow-up email, campaigns', phase: 'Phases 3–4 · live' },
+  { label: 'Call recording and consent checkbox', phase: 'Phase 3 · live' },
+  { label: 'QA scorecards', phase: 'Phase 4 · live' },
+  { label: 'AI transcripts and summaries', phase: 'Phase 4 · provider off' },
   { label: 'Email sync and templates', phase: 'Phase 6' },
-  { label: 'Call recording, AI transcripts', phase: 'Phase 4–5' },
-  { label: 'QA rubrics and disputes', phase: 'Phase 5' },
   { label: 'Incentive rules engine', phase: 'Phase 6' },
   { label: 'WhatsApp Business platform', phase: 'Phase 6' },
-  { label: 'Android app for the floor', phase: 'Phase 8' },
   { label: 'Self-serve billing', phase: 'Phase 7' },
 ];
 
 const HOME_FAQ = [
   {
     question: 'Is Vaani CRM a finished product I can buy today?',
-    answer: `No. Phase 1 is live: the monorepo, PostgreSQL schema with row-level security, authentication, roles, organization onboarding, the audit log, and this website. Calling workflows, imports and reporting arrive in Phase 2 and later. We would rather tell you that now than sell you a screenshot.`,
+    answer: `Not all of it, and this page says which parts. Live today: authentication, organizations and roles, leads and pipeline, CSV import, the Android call queue and call-log sync, dashboards, follow-up email, campaign distribution, QA scorecards and webhooks. Not live: AI transcription until a provider is configured, WhatsApp and SMS sending, cloud telephony, incentives, ad-platform lead capture and self-serve billing. The build map on the features page carries a phase on every module.`,
   },
   {
     question: 'Why per-seat pricing instead of per-number or per-minute?',
@@ -93,12 +94,12 @@ const HOME_FAQ = [
   {
     question: 'What happens to my data if we stop using it?',
     answer:
-      'Retention windows for recordings, transcripts and messages are configurable per organization, and exports come with the Scale plan. Audit rows are kept for the organization’s lifetime because accountability has no natural expiry.',
+      'Retention windows for recordings, transcripts and follow-up messages are configurable per organization. Recording and message windows are enforced by a scheduled sweep; the transcript window is stored but has no sweep yet. Lead CSV export respects the same role scope as the list. Audit rows are kept for the organization’s lifetime because accountability has no natural expiry.',
   },
   {
     question: 'Do you record calls without telling the customer?',
     answer:
-      'We do not build features that hide recording from the other party. Call recording is a Phase 4 module and ships with agent-side disclosure prompts and consent metadata on every recording.',
+      'We do not build features that hide recording from the other party. Recordings are accepted only with an explicit consent checkbox, stored per organization with a retention window, and a scheduled sweep deletes them. That checkbox records a click; it is not a substitute for the call-recording notice Indian law requires you to give.',
   },
   {
     question: 'Do you support Hindi?',

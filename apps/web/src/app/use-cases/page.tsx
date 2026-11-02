@@ -27,7 +27,7 @@ const CASES: UseCase[] = [
     helps: [
       'Duplicate check on the phone number before a lead is assigned',
       'Stage history that shows the last site visit promised, with a date',
-      'Follow-up sequences that survive the agent changing shifts',
+      'Follow-up dates that survive the agent changing shifts',
     ],
     plan: 'Growth',
   },
@@ -40,8 +40,8 @@ const CASES: UseCase[] = [
       'Counsellors work from an Excel sheet with fees pasted in the notes column. Fees change; the sheet does not.',
     helps: [
       'Source attribution so you learn which batch of ads actually filled seats',
-      'Approval-gated email templates for fee structures — nothing bulk-sent',
-      'Reports on enquiry-to-enrolment by programme, not by guess',
+      'Follow-up email sent to the stored address, logged on the lead timeline',
+      'A funnel report on enquiry-to-enrolment instead of a guess',
     ],
     plan: 'Growth',
   },
@@ -53,8 +53,8 @@ const CASES: UseCase[] = [
     breaks:
       'Script adherence lives in the supervisor’s memory. Disputed calls have no record either way.',
     helps: [
-      'QA rubrics with versioned scoring and a dispute path with a written decision',
-      'Recording and transcript retention windows set per organization',
+      'QA scorecards with a fixed six-item rubric and written notes',
+      'Recording retention windows set per organization and enforced by a sweep',
       'Audit trail of who changed a lead owner or a retention setting',
     ],
     plan: 'Scale',
@@ -67,8 +67,8 @@ const CASES: UseCase[] = [
     breaks:
       'Nobody owns the missing document. The lead ages out while three people think someone else called.',
     helps: [
-      'Tasks with an owner and a due time, visible to the team lead',
-      'Least-open-lead distribution so the burden does not pile on one agent',
+      'Follow-up dates with an owner and a due time, visible to the team lead',
+      'Round-robin campaign distribution so the burden does not pile on one agent',
       'Outcome-based wrap-ups: what was committed, by whom, when',
     ],
     plan: 'Scale',
@@ -96,8 +96,8 @@ const CASES: UseCase[] = [
       'Calls confirm an order that was already cancelled, because the CRM and the order board disagree.',
     helps: [
       'Signed webhooks so an external system can be the source of truth',
-      'WhatsApp click-to-chat templates instead of unofficial bulk sending',
-      'Exportable lead history for reconciliation with order data',
+      'Signed lead events so an external order board can stay in step',
+      'CSV export of leads for reconciliation with order data',
     ],
     plan: 'Growth',
   },
@@ -156,7 +156,7 @@ export default function UseCasesPage() {
                 <Link href="/features" className="link-quiet">
                   features page
                 </Link>
-                . Phase 1 gives you the workspace, roles, invitations and audit log behind them.
+                . The workspace, roles, invitations and audit log sit under them.
               </p>
             </div>
           </div>

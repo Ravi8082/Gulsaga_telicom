@@ -112,7 +112,7 @@ export default function PlanPage() {
           </li>
           <li>
             · Nothing is suspended automatically when the trial date passes, because the enforcement
-            job is not built. We will email you instead — and email sending itself is Phase 6.
+            job is not built. We will contact you manually instead.
           </li>
         </ul>
         <p className="mt-4 text-sm">
@@ -155,7 +155,7 @@ function CurrentPlan({ row }: { row: PlanSummary | undefined }) {
       <Stat
         label="AI minutes included"
         value={row.aiMinutesIncluded.toLocaleString('en-IN')}
-        hint="Transcription and coach usage — metering ships with Phase 5"
+        hint="Transcription and coach usage — metering is not built"
       />
     </dl>
   );

@@ -49,7 +49,7 @@ export default function RolesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Roles and permissions"
-        description="Six system roles cover every Phase 1 permission. The matrix below is generated from the same table the API checks on each request."
+        description="Six system roles cover the current permission matrix. The table below is generated from the same data the API checks on each request."
       />
 
       <Panel
@@ -151,9 +151,7 @@ export default function RolesPage() {
 
       <Panel title="Not built yet">
         <ul className="space-y-2 text-sm leading-relaxed text-muted">
-          <li>
-            · Creating or editing custom roles — planned with the permission editor in Phase 3.
-          </li>
+          <li>· Creating or editing custom roles — a permission editor is not built.</li>
           <li>
             · Ownership transfer — an owner cannot hand over the workspace from this screen yet.
           </li>

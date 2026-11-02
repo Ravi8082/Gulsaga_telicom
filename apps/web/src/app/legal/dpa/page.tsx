@@ -23,10 +23,10 @@ export default function DpaPage() {
         <p>
           Processing exists to operate a call-led sales CRM: storing leads and their contact
           details, assigning owners, scheduling follow-ups, sending transactional notifications,
-          recording call outcomes, and — once those modules ship — processing emails, call
-          recordings and transcripts on the customer’s instructions. The nature of the processing is
-          hosting, storage, retrieval, display to authorized role-holders, controlled export, and
-          deletion at the end of a retention window.
+          recording call outcomes, sending follow-up email, and storing call recordings uploaded
+          with consent. Transcripts are processed only when the deployment has an AI provider
+          configured. The nature of the processing is hosting, storage, retrieval, display to
+          authorized role-holders, controlled export, and deletion at the end of a retention window.
         </p>
       </LegalSection>
 
@@ -85,8 +85,8 @@ export default function DpaPage() {
             Structured logging that hashes client IPs and omits request bodies and phone numbers.
           </li>
           <li>
-            Per-organization retention windows for recordings, transcripts and messages; deletion
-            jobs run against those windows.
+            Per-organization retention windows for recordings, transcripts and messages; scheduled
+            deletion jobs run against the recording and message windows (no transcript sweep yet).
           </li>
           <li>
             Least-privilege staff access, secrets kept outside the repository, and a dependency

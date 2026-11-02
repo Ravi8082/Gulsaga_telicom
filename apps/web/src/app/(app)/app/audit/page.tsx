@@ -109,13 +109,10 @@ export default function AuditPage() {
       <Panel title="What this log does not do">
         <ul className="space-y-2 text-sm leading-relaxed text-muted">
           <li>
-            · It records organization events, not every read — data access logging ships with leads
-            in Phase 2.
+            · It records organization events, not every read — per-record access logging is not
+            built.
           </li>
-          <li>
-            · It is not exportable yet; CSV export of the audit trail is a Scale-plan item in Phase
-            7.
-          </li>
+          <li>· It is not exportable yet; CSV export of the audit trail is not built.</li>
           <li>
             · It keeps no customer phone numbers or message bodies — summaries only, by design.
           </li>

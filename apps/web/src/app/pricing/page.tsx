@@ -47,11 +47,19 @@ export default function PricingPage() {
         eyebrow="Pricing"
         align="center"
         title="Per seat, in rupees, no surprises"
-        lede={`Four plans from a two-person floor to a two-hundred-seat operation. Every plan starts with a ${TRIAL_DAYS}-day trial, and the limits below are the ones the product will enforce.`}
+        lede={`Four plans from a two-person floor to a two-hundred-seat operation. Every plan starts with a ${TRIAL_DAYS}-day trial. Seat, storage and AI-minute limits are catalogue values today; enforcement arrives with billing in Phase 7.`}
       />
 
       <section className="container-page pb-8">
         <PricingCards />
+        <p className="mt-5 text-xs leading-relaxed text-muted">
+          A plan lists the bundle it is meant to contain. A feature is only claimed as available
+          when the{' '}
+          <Link href="/features" className="link-quiet">
+            build map
+          </Link>{' '}
+          marks it live.
+        </p>
       </section>
 
       <section className="container-page py-14">
@@ -74,7 +82,7 @@ export default function PricingPage() {
       <CtaBand
         eyebrow="Start small"
         title={`${TRIAL_DAYS} days, no card`}
-        body="Create the workspace, invite two people, and see whether the onboarding and role model fit your floor before any calling module exists."
+        body="Create the workspace, invite two people, import a few leads, and see whether the onboarding, role model and call queue fit your floor."
       />
     </>
   );

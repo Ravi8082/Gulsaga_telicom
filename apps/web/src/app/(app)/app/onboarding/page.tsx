@@ -210,8 +210,8 @@ export default function OnboardingPage() {
             </dl>
           </div>
           <p>
-            Live today: accounts, roles, organization settings and the audit trail. The calling loop
-            — leads, dialler, calls and reporting — arrives in Phase 2.
+            Live today: accounts, roles, organization settings, the audit trail, leads, the Android
+            call queue, dashboards, follow-up email, campaigns and QA scorecards.
           </p>
           <p>
             Questions? Read the{' '}
@@ -810,7 +810,7 @@ function InviteTeamStep({ wizard }: { wizard: Wizard }) {
         <Field
           label="Team name"
           htmlFor="it-team"
-          hint="Optional. Used for team-scoped visibility once leads ship in Phase 2."
+          hint="Optional. Used for team-scoped visibility in lead lists and reports."
         >
           <input
             id="it-team"
@@ -981,8 +981,8 @@ function PipelineStep({ wizard }: { wizard: Wizard }) {
         </p>
       ) : (
         <p className="field-hint">
-          The drag-and-drop pipeline board itself ships in Phase 2; these stages are stored now and
-          reused as soon as leads land.
+          The pipeline board uses these stages. Moves are explicit buttons rather than drag
+          gestures, so a stage change is deliberate and keyboard-reachable.
         </p>
       )}
 
@@ -1090,8 +1090,8 @@ function WorkingHoursStep({ wizard }: { wizard: Wizard }) {
       </div>
 
       <p className="text-sm leading-relaxed text-muted">
-        Nothing sends yet: reminders and digests start working once the notification jobs ship in
-        Phase 4. We store the window now so your team does not have to reconfigure it.
+        The window drives My Day ordering and reporting cut-offs today. Push and email reminders are
+        not built yet, so nothing sends outside the app.
       </p>
 
       <StepFooter
@@ -1117,14 +1117,15 @@ function LeadSourceStep({ wizard }: { wizard: Wizard }) {
   );
 
   const availability: Partial<Record<LeadSourceKey, string>> = {
-    website_form: 'Signed webhook and embeddable form snippet arrive in Phase 2.',
-    csv_import: 'Column mapping and error reports arrive in Phase 2.',
+    website_form:
+      'Outbound webhooks work today; there is no embeddable form snippet or inbound lead endpoint yet.',
+    csv_import: 'Available now in Leads, under Import.',
     meta_lead_ads: 'Adapter designed, not connected. Phase 6.',
     google_lead_forms: 'Adapter designed, not connected. Phase 6.',
     indiamart: 'No API access verified yet.',
     justdial: 'No API access verified yet.',
-    manual: 'Works as soon as lead records ship in Phase 2.',
-    api: 'Keys are managed from settings in Phase 2.',
+    manual: 'Available now — create a lead from the Leads screen.',
+    api: 'No API keys or inbound lead API are built yet.',
   };
 
   return (
@@ -1219,8 +1220,9 @@ function EmailStep({ wizard }: { wizard: Wizard }) {
         ))}
       </div>
       <p className="text-sm leading-relaxed text-muted">
-        No SMTP or OAuth credentials are collected in Phase 1, and nothing sends email to your
-        customers yet. Bulk mail with throttling and unsubscribe handling is Phase 6.
+        Follow-up email currently sends through the platform relay, so no OAuth credentials are
+        collected here. Connecting your own Gmail or Microsoft mailbox, reply sync and unsubscribe
+        handling are Phase 6.
       </p>
 
       <StepFooter
@@ -1240,9 +1242,8 @@ function ImportStep({ wizard }: { wizard: Wizard }) {
   return (
     <div className="space-y-5">
       <StatusNote tone="plain">
-        CSV and Excel import with column mapping, deduplication and a downloadable error report is
-        Phase 2 work. There is no import endpoint to call today, so this step only records that you
-        want it.
+        CSV import with column mapping, phone deduplication and per-row validation is available now
+        in Leads, under Import. This step only records that you intend to use it.
       </StatusNote>
       <ul className="space-y-2 text-sm leading-relaxed text-muted">
         <li>· Keep one phone column; Indian numbers are normalised to +91 on import.</li>
@@ -1291,7 +1292,7 @@ function PrivacyStep({ wizard }: { wizard: Wizard }) {
           checked={taskReminders}
           onChange={setTaskReminders}
           label="Task and follow-up reminders"
-          hint="Delivered in-app first; push and email once notification jobs ship in Phase 4."
+          hint="Due follow-ups already appear in My Day. Push and email reminders are not built yet."
         />
         <Toggle
           id="ps-replies"
@@ -1305,7 +1306,7 @@ function PrivacyStep({ wizard }: { wizard: Wizard }) {
           checked={dailyDigest}
           onChange={setDailyDigest}
           label="Daily wrap-up digest"
-          hint="Yesterday's outcome plus today's queue. Phase 4."
+          hint="A daily email digest is not built yet."
         />
         <Toggle
           id="ps-quiet"

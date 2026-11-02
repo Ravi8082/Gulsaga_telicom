@@ -81,17 +81,17 @@ export default function PrivacyPage() {
           To provide the product (contract), to keep it secure and diagnose faults (legitimate
           interest, narrowly), and to contact you about an enquiry you started (contract). Anything
           beyond that — product emails, case studies, research — needs an explicit opt-in from you,
-          and one click unsubscribes.
+          and you can ask us to stop at any time.
         </p>
       </LegalSection>
 
       <LegalSection title="5. Where it is stored">
         <p>
           Application data lives in a PostgreSQL database we operate, with row-level security that
-          scopes every tenant table to one organization. File attachments and, later, recordings go
-          to object storage in the same region. During the pilot the infrastructure is ours; a
-          documented India-region deployment and contractual residency terms come with the billing
-          and procurement phase.
+          scopes every tenant table to one organization. Call recordings go to local disk or S3
+          storage in the configured region, depending on the deployment. During the pilot the
+          infrastructure is ours; a documented India-region deployment and contractual residency
+          terms come with the billing and procurement phase.
         </p>
       </LegalSection>
 

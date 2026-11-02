@@ -39,7 +39,7 @@ export const PLANS: readonly Plan[] = [
     includes: [
       'Lead list, pipeline and follow-ups',
       'Post-call wrap-up form',
-      'Email templates with manual approval',
+      'Planned — email templates with manual approval',
       'My Day priorities for every agent',
       'Basic team and agent reports',
     ],
@@ -62,11 +62,11 @@ export const PLANS: readonly Plan[] = [
     highlighted: true,
     includes: [
       'Everything in Focus',
-      'Round-robin and least-open-lead distribution',
-      'Automatic follow-up sequences',
-      'AI call transcription and draft wrap-ups',
-      'Private AI coach for agents',
-      'Incentive tracking with versioned rules',
+      'Round-robin campaign distribution; least-open-lead is planned',
+      'Planned — automatic follow-up sequences',
+      'Planned — AI transcription and draft wrap-ups (no provider configured)',
+      'Planned — private AI coach for agents',
+      'Planned — incentive tracking with versioned rules',
     ],
     limits: {
       minSeats: 5,
@@ -87,10 +87,10 @@ export const PLANS: readonly Plan[] = [
     highlighted: false,
     includes: [
       'Everything in Growth',
-      'Versioned QA rubrics and dispute workflow',
-      'Calibration and blind re-scoring samples',
-      'Fatigue guard and workload balancing',
-      'Audit log export and retention controls',
+      'QA scorecards with a fixed rubric; rubric versioning and disputes are planned',
+      'Planned — calibration and blind re-scoring samples',
+      'Planned — fatigue guard and workload balancing',
+      'Retention controls; audit log export is planned',
       'Priority support with a named contact',
     ],
     limits: {
