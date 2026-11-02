@@ -126,10 +126,12 @@ Roles implemented as a fixed matrix: owner, admin, manager, team_lead, agent, qa
 
 AI transcription/scoring/QA, WhatsApp and email conversations, tasks and reminders as records, lead
 export, API keys, webhook management UI, data export and a right-to-erasure workflow, billing checkout,
-push delivery (no Firebase project configured), real SMTP (`MAIL_TRANSPORT=smtp` is documented but
-not implemented), 2FA/SSO, organization deletion, and on-device call recording. Redis throttling and the
-BullMQ retention sweep now exist but have never run against a live Redis — without `REDIS_URL` the queue
-stays inert and `npm run retention` is the only sweep. Webhook delivery is still best-effort in-process.
+push delivery (no Firebase project configured), 2FA/SSO, organization deletion, and on-device call
+recording. Email can go through SMTP (`MAIL_TRANSPORT=smtp`, verified at startup and mandatory in
+production) but no relay is configured in this checkout, so no real message has been sent from it. Redis
+throttling and the BullMQ retention sweep now exist but have never run against a live Redis — without
+`REDIS_URL` the queue stays inert and `npm run retention` is the only sweep. Webhook delivery is still
+best-effort in-process.
 Hindi strings exist for role/plan labels and navigation, but the app screens are English-first.
 
 Read [`docs/phase-3-report.md`](docs/phase-3-report.md) for what Phase 3 verified, what it did not, and

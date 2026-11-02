@@ -64,7 +64,9 @@ Open <http://localhost:3000>. The API is <http://localhost:3001/api/v1> with `GE
 | `COOKIE_SECURE`                                                      | `false`               | **must be `true` in production** — the API refuses to boot without it (see security.md §1).                                                |
 | `COOKIE_DOMAIN`                                                      | empty                 | leave empty on localhost.                                                                                                                  |
 | `TRUST_PROXY`                                                        | `false`               | set `true` behind one reverse proxy hop or throttling/IP-hashing are wrong.                                                                |
-| `MAIL_TRANSPORT`                                                     | `file`                | `smtp` is not implemented; it logs `mail.transport_missing`.                                                                               |
+| `MAIL_TRANSPORT`                                                     | `file`                | `file` writes to `MAILBOX_DIR`; `smtp` sends through a relay. **Production must use `smtp`** — the API refuses to boot otherwise.          |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`                              | empty, 587, `false`   | required when `MAIL_TRANSPORT=smtp`. 587 + `false` is STARTTLS; 465 + `true` is implicit TLS. The relay is verified at startup.            |
+| `SMTP_USER`, `SMTP_PASSWORD`                                         | empty                 | both or neither. A rejected login stops the API from starting; neither value is ever logged.                                               |
 | `MAILBOX_DIR`                                                        | `var/mailbox`         | git-ignored, files written `0600`.                                                                                                         |
 | `REDIS_URL`                                                          | empty                 | empty: one process's throttle counters, sweep by hand. Set it to share the budget across replicas and let the API schedule the sweep.      |
 | `STORAGE_DRIVER`                                                     | `local`               | `local` or `s3`. `s3` is required for more than one API replica.                                                                           |
@@ -151,7 +153,9 @@ that is not `vaani_*_test`, and rewrites `.env` URLs to point at it — the data
 untouched). `npm run db:query` uses `ADMIN_DATABASE_URL` from `.env`, which keeps pointing at the
 development database even while the API suite runs.
 
-## 5. Reading email without SMTP
+## 5. Email
+
+### 5.1 Development: the file mailbox
 
 Verification, reset and invitation links are written as JSON files to `var/mailbox/`. Two ways to get a
 link:
@@ -163,6 +167,25 @@ link:
 
 Each message carries `to`, `subject`, `text` and the raw `actionUrl` / token. The API tests extract the
 token from the newest file for the same reason.
+
+### 5.2 Production: SMTP
+
+Set `MAIL_TRANSPORT=smtp` plus `SMTP_HOST`/`SMTP_PORT`/`SMTP_SECURE` and, if the relay wants a login,
+`SMTP_USER`/`SMTP_PASSWORD` in `.env`. At startup the API connects, authenticates and disconnects
+(`transporter.verify()`); if that fails it logs `mail.transport_failed` with the relay's error code and
+**exits**, so a bad password or a blocked port cannot leave invitations silently undelivered. In production
+the hop must be encrypted as well: STARTTLS on 587 satisfies this, a relay that offers no TLS is refused.
+`mail.sent` carries nodemailer's message id and the purpose; `mail.send_failed` carries the purpose and the
+error code only — never the recipient, the body or the password.
+
+Two limits worth knowing before a pilot:
+
+- A send that fails after startup is logged and **not retried**, and the HTTP request still succeeds. The
+  invitation or reset row exists, so re-sending is a deliberate action, not an automatic one. Queued retries
+  over BullMQ are not built.
+- Nothing has been sent through a real provider from this repository yet (no relay is configured here); the
+  transport is covered by `apps/api/test/mail-smtp.spec.ts` against a local SMTP listener. The first real
+  message — ideally a test invite to your own address — is the acceptance check.
 
 ## 6. Accounts
 

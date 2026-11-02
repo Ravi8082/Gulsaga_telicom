@@ -51,10 +51,17 @@ describe('phase 4A: production cookie and origin guards', () => {
 
   it('accepts a hardened production environment', () => {
     const loaded = loadConfig(
-      env({ NODE_ENV: 'production', WEB_ORIGIN: 'https://crm.example.com', COOKIE_SECURE: 'true' }),
+      env({
+        NODE_ENV: 'production',
+        WEB_ORIGIN: 'https://crm.example.com',
+        COOKIE_SECURE: 'true',
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: 'smtp.example.com',
+      }),
     );
     expect(loaded.cookieSecure).toBe(true);
     expect(loaded.nodeEnv).toBe('production');
+    expect(loaded.mailTransport).toBe('smtp');
   });
 
   it('leaves local development on insecure cookies', () => {

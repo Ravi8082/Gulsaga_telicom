@@ -24,6 +24,12 @@ export interface AppConfig {
   emailVerificationTtlHours: number;
   mailFrom: string;
   mailboxDir: string;
+  mailTransport: 'file' | 'smtp';
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpPassword: string;
   redisUrl: string;
   rateLimitPerMinute: number;
   retentionCron: string;
@@ -62,6 +68,12 @@ const schema = z.object({
   EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(48),
   MAIL_FROM: z.string().min(3).default('Vaani CRM <no-reply@vaani.local>'),
   MAILBOX_DIR: z.string().min(1).default('var/mailbox'),
+  MAIL_TRANSPORT: z.enum(['file', 'smtp']).default('file'),
+  SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
+  SMTP_SECURE: bool.default('false'),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASSWORD: z.string().optional().default(''),
   REDIS_URL: z.string().optional().default(''),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10_000).default(120),
   RETENTION_CRON: z
@@ -127,6 +139,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         'COOKIE_SECURE must be true in production; without it the session cookies are sent over plain HTTP',
       );
     }
+    if (value.MAIL_TRANSPORT !== 'smtp') {
+      throw new Error(
+        'MAIL_TRANSPORT must be smtp in production; the file transport writes invitations and password resets to disk and nobody receives them',
+      );
+    }
+  }
+
+  if (value.MAIL_TRANSPORT === 'smtp' && value.SMTP_HOST.length === 0) {
+    throw new Error('MAIL_TRANSPORT=smtp needs SMTP_HOST');
+  }
+  if ((value.SMTP_USER.length === 0) !== (value.SMTP_PASSWORD.length === 0)) {
+    throw new Error(
+      'SMTP_USER and SMTP_PASSWORD must be set together; some relays need no credentials, none need half of them',
+    );
   }
 
   const root = findRepoRoot(process.cwd());
@@ -177,6 +203,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     emailVerificationTtlHours: value.EMAIL_VERIFICATION_TTL_HOURS,
     mailFrom: value.MAIL_FROM,
     mailboxDir,
+    mailTransport: value.MAIL_TRANSPORT,
+    smtpHost: value.SMTP_HOST,
+    smtpPort: value.SMTP_PORT,
+    smtpSecure: value.SMTP_SECURE,
+    smtpUser: value.SMTP_USER,
+    smtpPassword: value.SMTP_PASSWORD,
     redisUrl: value.REDIS_URL,
     rateLimitPerMinute: value.RATE_LIMIT_PER_MINUTE,
     retentionCron: value.RETENTION_CRON,

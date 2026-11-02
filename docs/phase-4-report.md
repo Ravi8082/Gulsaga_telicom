@@ -132,8 +132,10 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
    a real audio file end to end.
 7. **`docker-compose` as a runtime.** Still no Docker on this machine. CI **builds** both images; it does not
    start the stack, so compose wiring (healthchecks, depends_on, real migrations on a fresh volume) is unproven.
-8. **Email in transit.** `MAIL_TRANSPORT=file`. Invitation and verification emails are written to disk, never
-   sent — a pilot needs SMTP before invites are useful.
+8. **A real mail relay.** SMTP is implemented and covered by `apps/api/test/mail-smtp.spec.ts` against a local
+   SMTP listener in this process: delivery of To/Subject/body/From, AUTH PLAIN and LOGIN, a rejected login
+   stopping startup, and failures logged by error code without the recipient or password. No real provider has
+   accepted a message yet, so DNS, SPF/DKIM alignment and inbox placement are unproven.
 9. **CSP nonce.** Deferred as described in §2.3; `script-src 'unsafe-inline'` is a real, documented gap.
 
 ## 4. Defects found and fixed during this phase
@@ -155,8 +157,9 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
 
 ## 5. Not built (stated so the gap is unmissable)
 
-- **4A-9 pilot kit**: real SMTP, a signed release APK (only a debug APK is produced), invite flow rehearsal with
-  a second person, weekly usage telemetry digest.
+- **4A-9 pilot kit, in progress**: SMTP transport is built and tested against a local relay; still missing a
+  signed release APK (only a debug APK is produced), invite flow rehearsal with a second person, and the weekly
+  usage telemetry digest.
 - **Phase 4B** entirely: transcription, call summaries, suggested dispositions, QA scorecards, coaching.
   Blocked on your decision about the provider and on sending customer audio off your infrastructure (DPDP).
 - **Phase 4D**: funnel analytics beyond the current stage table, follow-up channel routing, dialler campaigns,
@@ -173,8 +176,32 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
    single-process and the retention sweep only runs through `npm run retention`.
 3. **A Firebase project** for push, and whether you want the debug APK on handsets now or a signed release
    build first (4A-9).
-4. **SMTP** for real invites — provider and the sending domain.
+4. **SMTP** for real invites — the provider and the sending domain. The transport exists and fails closed; I need
+   a relay (host, port, login if any) and a verified `MAIL_FROM` domain to prove one real delivery.
 5. **DPDP stance on 4B.** Transcription means sending recorded customer audio to a third party. That is your
    compliance call, not a technical one, and I will not wire a provider into the pipeline without it.
 6. **Housekeeping, still pending your confirmation:** the old local `vaani_dev` database still exists and holds
    one real personal email address. Say the word and I drop it; until then it stays untouched.
+
+## 7. Update, 2026-11-02: SMTP shipped (4A-9, first slice)
+
+After the gate above, production mail was the most damaging 4A-9 gap — `send()` logged `mail.transport_missing`
+and dropped invitations and password resets. It now has a real transport:
+
+- `MAIL_TRANSPORT=smtp` sends through nodemailer with `SMTP_HOST`/`PORT`/`SECURE` and an optional
+  user/password pair. The API calls `transporter.verify()` at startup and **refuses to boot** if the relay is
+  unreachable or rejects the credentials; production also requires an encrypted hop (STARTTLS on 587 is
+  enough, a relay offering no TLS is refused). Production refuses the `file` transport outright.
+- Logs carry `mail.sent` (message id + purpose) and `mail.send_failed` (purpose + error code). The recipient,
+  body and password never reach a log line.
+- `apps/api/test/mail-smtp.spec.ts` runs a real SMTP listener in-process: it checks the delivered
+  To/Subject/body/From, exercises AUTH PLAIN/LOGIN, proves a bad password blocks startup, proves a production
+  relay without TLS blocks startup, and proves a failed send is logged by code with no recipient or secret in
+  the log. `npm run verify` exits 0 with 174 tests (47 shared + 33 db + 94 api), and the licence gate passes.
+- `nodemailer` ships under **MIT-0** in every published version, which the licence gate rejected. MIT-0 is MIT
+  minus the attribution clause, so it adds no obligation to a proprietary build; it is now in the approved set
+  with the reasoning recorded in `DEPENDENCIES.md`. Say so if you want the gate to reject it anyway — the
+  alternative is dropping SMTP.
+
+Still unproven, and needing you: no real provider has accepted a message, so DNS, SPF/DKIM alignment and inbox
+placement are untested. A failed send is logged but not retried and the HTTP request still succeeds.

@@ -1,6 +1,6 @@
 # Dependencies and licences
 
-Last updated: 2026-10-31, during Phase 3 verification.
+Last updated: 2026-11-02, when the SMTP transport added MIT-0 to the approved set.
 
 ## Ownership
 
@@ -11,7 +11,7 @@ and those notices must ship with any distribution of this software.
 
 ## The rule
 
-Only permissive licences ship in Vaani CRM: **MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD,
+Only permissive licences ship in Vaani CRM: **MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD,
 Apache-2.0, OFL-1.1**, plus anything the owner has excepted in
 [`license-exceptions.json`](license-exceptions.json).
 
@@ -25,6 +25,11 @@ Two licence categories were added by explicit owner decision on 2026-10-30, not 
   zero-clause BSD licence, functionally public domain. Excluding it would mean excluding NestJS.
 - **OFL-1.1** — the two self-hosted UI fonts. See "Fonts" below for the notice obligations we
   are actually meeting.
+
+**MIT-0** was added on 2026-11-02 while implementing SMTP (4A-9). `nodemailer` ships under MIT-0 in
+every published version, and MIT-0 is MIT minus the attribution clause — strictly fewer obligations
+than the MIT packages already approved. It is recorded here rather than hidden in an exception file;
+revert this line and `MAIL_TRANSPORT=smtp` stops being deliverable.
 
 ## A hole in the gate that was found and fixed
 

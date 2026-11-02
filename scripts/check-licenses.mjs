@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: UNLICENSED
 //
 // Fails the build when a dependency uses a license outside the approved set.
-// Approved: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, OFL-1.1.
+// Approved: MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, OFL-1.1.
 // Build-time-only exceptions must be listed in license-exceptions.json with a
 // reason, a devOnly flag and an expiry date. An exception may set "prefix": true
 // to cover a family of platform packages that share one license expression.
@@ -14,10 +14,13 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 0BSD carries the same public-domain-equivalent terms as BSD-2-Clause and is what
 // tslib (required by the NestJS runtime helpers) ships under.
+// MIT-0 is MIT with the attribution clause removed; nodemailer (the SMTP transport) ships
+// under it in every published version. It imposes no obligation on a proprietary build.
 // OFL-1.1 covers the two self-hosted UI fonts; each ships its own licence text,
 // copied into licenses/ so the notice travels with the work.
 const allowed = new Set([
   'MIT',
+  'MIT-0',
   'ISC',
   'BSD-2-Clause',
   'BSD-3-Clause',

@@ -282,7 +282,7 @@ now have endpoints; the rest are reserved names so Phase 4 does not invent a par
   `NODE_ENV` is not production (`--demo` overrides the latter). No password has a fallback anywhere:
   `db:up` needs `DEV_DB_ADMIN_PASSWORD` and migrations need `DEV_DB_APP_PASSWORD` / `DEV_DB_AUTH_PASSWORD`.
 - The licence gate ([scripts/check-licenses.mjs](../scripts/check-licenses.mjs)) walks `node_modules`
-  including scoped folders, allows MIT/ISC/BSD-2/BSD-3/0BSD/Apache-2.0/OFL-1.1, and fails otherwise
+  including scoped folders, allows MIT/MIT-0/ISC/BSD-2/BSD-3/0BSD/Apache-2.0/OFL-1.1, and fails otherwise
   unless a matching entry in [license-exceptions.json](../license-exceptions.json) declares `devOnly`
   and a future expiry. See [DEPENDENCIES.md](../DEPENDENCIES.md).
 - CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs typecheck → tests → format check →
@@ -296,9 +296,13 @@ now have endpoints; the rest are reserved names so Phase 4 does not invent a par
 
 No AI transcription/scoring/QA, no WhatsApp or email conversations, no tasks/reminders as first-class
 records, no lead export, no API keys, no data export or right-to-erasure workflow, no billing checkout,
-no real SMTP transport, no 2FA/SSO, no push delivery configuration (the API stores
+no 2FA/SSO, no push delivery configuration (the API stores
 FCM tokens but no Firebase project exists), and no Android on-device call recording. Webhook delivery is still
 in-process and best effort.
+
+Email has two transports: `file` writes JSON into `var/mailbox` for development, `smtp` relays real
+messages. Production refuses `file`, and an unreachable or rejecting relay stops the API at startup. A
+failed send is logged with an error code and is not retried.
 
 Recordings moved out of that list in Phase 4A: `STORAGE_DRIVER=s3` puts them in an S3-compatible bucket
 (AWS S3 or Cloudflare R2), playback can be a short signed URL, and `npm run recordings:retention` purges
