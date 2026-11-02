@@ -38,7 +38,8 @@
     "format:check": "prettier --check .",
     "verify": "npm run typecheck && npm test && npm run build && npm run license:check",
     "db:admin": "node packages/db/scripts/create-admin.mjs",
-    "db:query": "node scripts/db-query.mjs"
+    "db:query": "node scripts/db-query.mjs",
+    "usage:digest": "node scripts/usage-digest.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.6",

@@ -138,8 +138,10 @@ Read [`docs/phase-3-report.md`](docs/phase-3-report.md) for what Phase 3 verifie
 the open items. The Phase 3 gate is operational: at least 10 real agents using the core calling workflow
 daily for two weeks before Phase 4. Phase 4A (storage, queues, hardening, database tooling) is built and
 verified against PostgreSQL 16 in CI; read [`docs/phase-4-report.md`](docs/phase-4-report.md) for what it
-covered, what it deliberately did not, and the decisions it needs from you. Phase 4B (AI call processing)
-does not start until you approve that report.
+covered, what it deliberately did not, and the decisions it needs from you. That report also covers the
+pilot kit started after the gate: SMTP that refuses to start without a working relay, release builds that
+refuse to run without your key, and `npm run usage:digest` for the two-week gate count. Phase 4B (AI call
+processing) does not start until you approve that report.
 
 ## Licence and ownership
 

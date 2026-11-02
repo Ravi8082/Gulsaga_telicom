@@ -96,6 +96,7 @@ file that contains them.
 | `npm run db:seed`       | idempotent permissions/roles/plans + demo organizations                               |
 | `npm run db:admin`      | create or re-password an owner account; the password comes from the environment       |
 | `npm run db:query`      | list every table with its row count, describe one, or run SQL                         |
+| `npm run usage:digest`  | read-only weekly usage per organization and the pilot-gate count                      |
 | `npm run db:reset`      | `migrate --reset` (drops schema `public`) then re-seed                                |
 | `npm run dev`           | API + web concurrently, shared rebuilt first                                          |
 | `npm test`              | shared (vitest) → db (vitest, needs `db:up`) → api (jest, needs `db:up`)              |
@@ -127,6 +128,27 @@ credentials that are in `.env`: host `127.0.0.1`, port `DEV_DB_PORT` (55432 by d
 if you want to see RLS in action — an un-set `app.current_org_id` makes tenant tables return zero rows.
 Either way that password stays in `.env`; do not paste it into a saved connection file inside the
 repository.
+
+### Weekly usage digest
+
+`npm run usage:digest` answers the pilot question — are real agents calling every day? — without
+printing a lead, phone number or email. It runs a read-only transaction (`BEGIN READ ONLY`) through
+`ADMIN_DATABASE_URL` and reports, per organization: active seats, agents who made calls, call count,
+connect rate, talk minutes, recordings, and overdue / next-7-day follow-ups. A pilot-gate block counts
+agents who called on at least 10 of the last 14 days.
+
+```bash
+npm run usage:digest                    # last 7 days
+npm run usage:digest -- --days 14       # the two-week gate window
+npm run usage:digest -- --days 14 --json
+```
+
+A Monday cron or Task Scheduler entry is enough for a weekly record; append to a git-ignored file rather
+than mailing it, since no verified relay is configured yet:
+
+```bash
+0 9 * * MON cd /path/to/repo && npm run usage:digest -- --days 14 >> var/usage.log
+```
 
 ### Android
 

@@ -157,9 +157,9 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
 
 ## 5. Not built (stated so the gap is unmissable)
 
-- **4A-9 pilot kit, in progress**: SMTP transport and fail-closed release signing are built and tested against a
-  local relay and a throwaway key; still missing invite flow rehearsal with a second person, the weekly usage
-  telemetry digest, and the real release keystore (nothing is distributable until you provide one).
+- **4A-9 pilot kit, in progress**: SMTP transport, fail-closed release signing and the usage digest are built;
+  still missing invite flow rehearsal with a second person and the real release keystore (nothing is
+  distributable until you provide one).
 - **Phase 4B** entirely: transcription, call summaries, suggested dispositions, QA scorecards, coaching.
   Blocked on your decision about the provider and on sending customer audio off your infrastructure (DPDP).
 - **Phase 4D**: funnel analytics beyond the current stage table, follow-up channel routing, dialler campaigns,
@@ -215,3 +215,11 @@ with all four, and `assembleRelease` produced an APK whose `apksigner --print-ce
 `CN=Vaani Pilot Test` (the debug certificate is absent) and whose DEX embeds the https base, not the
 `10.0.2.2` alias. The keystore and that APK were deleted afterwards. Your real key is still needed; until then
 no pilot build can be distributed.
+
+**Weekly usage digest.** `npm run usage:digest` runs a `BEGIN READ ONLY` transaction over
+`ADMIN_DATABASE_URL` and prints, per organization, seats, agents who called, calls, connect rate, talk
+minutes, recordings and overdue / next-7-day follow-ups, plus how many agents called on at least 10 of the
+last 14 days. It prints no names, phones, emails or notes. Run against `vaniCrm` on 2026-11-02 it reported
+5 calls by 4 agents across the two organizations (Meridian 4 calls / 3 agents, Asha 1 / 1), 80% connected,
+19 talk minutes, 0 recordings, and 4 agents with any call versus 0 calling daily — the gate is not met, as
+expected with one week of demo data.
