@@ -11,9 +11,9 @@ launch: the Phase 3 → Phase 4 usage gate (10 real agents using calling daily f
 happened, and 4A-9 (real email delivery, a signed release APK, the two-person invite rehearsal) is still
 waiting on you, not on code.
 
-Verified on 2026-11-02 on the local machine (Windows, Node 24.18.0, embedded PostgreSQL 17.10). The same tree
-is re-run against PostgreSQL 16 in GitHub Actions after the commit; the CI numbers are appended to this file
-once that run finishes (§7).
+Verified on 2026-11-02 on the local machine (Windows, Node 24.13.0, embedded PostgreSQL 17.10). The same tree
+was re-run against PostgreSQL 16 in GitHub Actions after the commit; those numbers are in §7 and they match the
+local ones.
 
 ```
 npm run verify                exit 0   →  typecheck + 237 tests + build + licence gate
@@ -97,10 +97,13 @@ now()`. So suspension kills access immediately, without a cleanup job:
 
 ### 2.3 5C — export and erasure
 
-- `GET /api/v1/data/export` (permission `data.export`) returns a versioned JSON bundle of 22 sections for the
-  caller's own workspace, as a download. Each section is capped at `DATA_EXPORT_ROW_LIMIT` = 20 000 rows and a
-  cut table is named in `meta.truncated`, so one huge workspace cannot exhaust API memory or silently
-  under-report.
+- `GET /api/v1/data/export` (permission `data.export`) returns a versioned JSON bundle of 24 top-level keys —
+  21 of them row arrays (`leads`, `activities`, `tasks`, `calls`, `recordings`, `transcripts`, `insights`,
+  `qaReviews`, `followUps`, `campaigns`, `campaignLeads`, `auditLogs`, `apiKeys`, `webhooks`,
+  `webhookDeliveries`, `erasureRequests`, plus teams, members, pipelines, stages, imports), `organization` and
+  `retention` as objects, and `meta` — for the caller's own workspace, as a download. Each row array is capped at
+  `DATA_EXPORT_ROW_LIMIT` = 20 000 rows and a cut table is named in `meta.truncated`, so one huge workspace
+  cannot exhaust API memory or silently under-report.
 - **No secret material enters the bundle**: no password hashes, no session refresh hashes, no API-key hashes,
   no webhook signing secrets, no recording storage keys. The export test asserts their absence by name rather
   than trusting the column lists. Verified by `exports the workspace as a JSON download without any
@@ -125,41 +128,16 @@ credentials` and `refuses the export to a caller without data.export`.
   land in the audit metadata: `queuedEventsCancelled` and `deliveryLogsRedacted`.
 - Web: Settings → Data protection panel (download export, erasure queue with approve/reject and a decision
   note), gated on `data.export`, with the decision buttons appearing only for `data.delete`.
-- **Walked through in the browser, both branches.** As the owner, in the Data protection panel: raised a request
-  on a real lead and approved it — the lead, its activity timeline, its calls and its queued outbox row were gone
-  afterwards, and the request row stayed with `lead_name` nulled. Raised a second request and rejected it with a
-  decision note — that lead stayed untouched. Downloaded the workspace export (22 sections; 17 lead rows,
-  `meta.truncated` empty). `audit_logs` holds `data.erasure_requested`, `data.erasure_completed`,
-  `data.erasure_rejected` and `data.exported` for exactly those actions. That pass is what found the gap fixed
-  by 0024.
-
-### 2.5 0024 — the delivery log honours an erasure
-
-`webhook_deliveries` is the attempt log: one row per delivery attempt, with the request body it sent. The body
-is the webhook payload, and the payload contains the lead — name, phone, stage. Erasing the lead left those rows
-behind with the customer's data still legible in them. That is now closed:
-
-- `0024_delivery_log_redaction.sql` adds `webhook_deliveries.lead_id`, backfills it from `payload → data → lead → id`
-  for rows that were written before the column existed, and indexes it per workspace. `lead_id` has **no foreign
-  key**, for the same reason as in 0023: the log must outlive the lead it describes rather than cascade away and
-  take the evidence with it.
-- `webhook_outbox_claim` is re-created to hand `lead_id` back with the claimed row, so every attempt written from
-  now on is attributable without parsing JSON, and the drain keeps one insert statement.
-- On approval, `redactForLead` replaces the payload with
-  `{redactedAt, redactedBecause: 'data.erasure_completed', leadId, eventType}` — the row, its attempt number, its
-  status code and its error stay. The update is `NOT payload ? 'redactedAt'`-guarded, so re-running an erasure
-  changes nothing (asserted: after the first redaction, zero un-redacted rows remain for the lead).
-- 0024 also redacts **retroactively**: any logged row whose `lead_id` no longer resolves to a lead is scrubbed by
-  the migration itself. Verified on the local database, where two leftover dev rows still held
-  `Outbox Drain Lead` and `+919876500088` before the migration and carried only the marker after it.
-- The RLS contract changes in one place and is tested there: `webhook_deliveries` gains a
-  `deliveries_update` policy plus `GRANT UPDATE`, confined to the row's own workspace.
-  `webhook_deliveries may be redacted by its own workspace and by no other` proves the three cases — own-org
-  update affects 1 row, cross-org update affects 0, `DELETE` is still refused with `42501`.
-- `docs/architecture.md` and `docs/security.md` are updated, including risk 23, which now reads
-  **"Erasure redacts, it does not everywhere delete."** The panel text says the same thing to the operator.
-- What this does **not** do: it cannot recall a payload already delivered to a receiver. A third party that
-  accepted `lead.created` yesterday still has the phone number (§5).
+- **Walked through in the browser, both branches**, as the owner in the Data protection panel. In the order the
+  audit trail records it: exported the workspace at 16:01 (`data.exported` = `{ rows: 17, truncated: [] }` — 17
+  rows summed across the 21 row arrays, nothing cut); raised a request on a lead with a task and approved it at
+  16:14 (`removed: { activities: 1, tasks: 1 }`, the request row kept with `lead_name` nulled); raised a second
+  request and **rejected** it at 16:20 with the note "Legal hold: the contract dispute needs this lead kept
+  until…" — that lead stayed untouched and kept its name on the request; raised a third on the lead that had a
+  queued webhook event and approved it at 16:25 (`removed: { activities: 1 }`,
+  `queuedEventsCancelled: 1`, and the lead, its event and its outbox row gone). That pass is what found the gap
+  fixed by 0024 — the two delivery rows those webhooks had already logged still carried the customer's name and
+  number afterwards.
 
 ### 2.4 5D — durable webhook delivery
 
@@ -202,6 +180,42 @@ behind with the customer's data still legible in them. That is now closed:
   `https://vaani-hooks.invalid/...` went `pending → retrying` with `attempts = 1`, `last_error = TypeError` and a
   next attempt 30 seconds out, exactly as the backoff says. No third-party receiver was used, so an actual 200
   response is still only proven by tests that stub one (§3.1).
+
+### 2.5 0024 — the delivery log honours an erasure
+
+`webhook_deliveries` is the attempt log: one row per delivery attempt, with the request body it sent. The body
+is the webhook payload, and the payload contains the lead — name, phone, stage. Erasing the lead left those rows
+behind with the customer's data still legible in them. That is now closed:
+
+- `0024_delivery_log_redaction.sql` adds `webhook_deliveries.lead_id`, backfills it from `payload → data → lead → id`
+  for rows that were written before the column existed, and indexes it per workspace. `lead_id` has **no foreign
+  key**, for the same reason as in 0023: the log must outlive the lead it describes rather than cascade away and
+  take the evidence with it.
+- `webhook_outbox_claim` is re-created to hand `lead_id` back with the claimed row, so every attempt written from
+  now on is attributable without parsing JSON, and the drain keeps one insert statement.
+- On approval, `redactForLead` replaces the payload with
+  `{redactedAt, redactedBecause: 'data.erasure_completed', leadId, eventType}` — the row, its attempt number, its
+  status code and its error stay. The update is `NOT payload ? 'redactedAt'`-guarded, so re-running an erasure
+  changes nothing (asserted: after the first redaction, zero un-redacted rows remain for the lead).
+- 0024 also redacts **retroactively**: any logged row whose `lead_id` no longer resolves to a lead is scrubbed by
+  the migration itself. Verified on the local database, where two leftover dev rows still held
+  `Outbox Drain Lead` and `+919876500088` before the migration and carried only the marker after it.
+- The RLS contract changes in one place and is tested there: `webhook_deliveries` gains a
+  `deliveries_update` policy plus `GRANT UPDATE`, confined to the row's own workspace.
+  `webhook_deliveries may be redacted by its own workspace and by no other` proves the three cases — own-org
+  update affects 1 row, cross-org update affects 0, `DELETE` is still refused with `42501`.
+- `docs/architecture.md` and `docs/security.md` are updated, including risk 23, which now reads
+  **"Erasure redacts, it does not everywhere delete."** The panel text says the same thing to the operator.
+- Honest split: the **forward** path (approval calls `redactForLead` and audits the count) is proven by the API
+  test, which drives the real `POST /api/v1/data/erasure-requests/:id/approve` route against the real
+  PostgreSQL 17 —
+  `keeps the attempt record but redacts a logged payload once the lead is erased` asserts the two rows keep
+  their ids, attempts, `status_code` and error, that the name and phone number are gone from every payload, that
+  `deliveryLogsRedacted: 2` lands in the audit metadata, and that a second pass finds nothing left to redact.
+  The three browser erasures above happened _before_ this code existed, so their audit metadata shows
+  `deliveryLogsRedacted: null` and their leftovers were cleared by the migration instead.
+- What this does **not** do: it cannot recall a payload already delivered to a receiver. A third party that
+  accepted `lead.created` yesterday still has the phone number (§5).
 
 ## 3. Implemented but **not** verified in this session
 
@@ -293,4 +307,25 @@ so that a delivered event can leave the queue.
 
 ## 7. Update after the push: CI
 
-_(filled in once the GitHub Actions run for this commit finishes)_
+Run 41437066720, commit `4d66d48` ("Extend the right to erasure into the webhook delivery log"), event `push` to
+`main`, started 2026-11-02T11:28:06Z. **All four jobs green.**
+
+```
+typecheck, test, build, license gate    success   3m02s   PostgreSQL 16.15 (image), RLS test db created fresh
+  Verify the PostgreSQL major version             →  server_version 16.15
+  Typecheck every workspace                       →  exit 0
+  Run the test suites                             →  49 shared + 51 db-RLS + 137 api = 237 passed, 0 failed
+  Check formatting                                →  exit 0
+  Build for production                            →  shared + api + web, 40 routes
+  License gate                                    →  checked 681 installed packages, passed
+Android assemble, unit tests, licence gate  success  1m24s
+Dependency advisories                     success   23s
+Build the API and web images              success   2m24s   (runs after the verify job)
+```
+
+The load-bearing line is the 51-case `rls.spec.ts` run on **PostgreSQL 16.15**, because that suite now includes
+`webhook_deliveries may be redacted by its own workspace and by no other` and the claim cases that expect
+`lead_id` back from `webhook_outbox_claim`. 0024 therefore applies and behaves the same on the version the
+product is pinned to, not only on the 17.10 that sits on my laptop. CI keeps no Redis and no cloud provider, so
+the §3 gaps above are still gaps after a green run — a green CI proves the SQL and the request/response
+contracts, not the integrations that are not configured anywhere yet.
