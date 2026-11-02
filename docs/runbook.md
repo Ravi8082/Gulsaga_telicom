@@ -133,11 +133,35 @@ repository.
 Run these from `apps/android` (bash; PowerShell uses `.\gradlew.bat`):
 
 ```bash
-./gradlew :app:testDebugUnitTest      # 26 JVM tests
+./gradlew :app:testDebugUnitTest      # 30 JVM tests
 ./gradlew :app:assembleDebug          # debug APK at app/build/outputs/apk/debug/
 ./gradlew :app:checkLicenses          # licence gate over the Android classpaths
 ./gradlew :app:installDebug           # to a running emulator/device
 ```
+
+#### Release build
+
+`assembleRelease`, `bundleRelease` and `installRelease` refuse to run unless the signing key and an HTTPS
+API base are supplied. There is no fallback to the debug key — an APK signed with it cannot be updated by a
+properly signed build. The four values come from the environment; never put them in the repository or in
+`gradle.properties`:
+
+| Variable                  | What it is                                          |
+| ------------------------- | --------------------------------------------------- |
+| `VAANI_KEYSTORE_PATH`     | path to the `.jks`/`.keystore` file                 |
+| `VAANI_KEYSTORE_PASSWORD` | keystore password                                   |
+| `VAANI_KEY_ALIAS`         | key alias inside the keystore                       |
+| `VAANI_KEY_PASSWORD`      | password for that key (often the same as the store) |
+
+```bash
+VAANI_KEYSTORE_PATH=… VAANI_KEYSTORE_PASSWORD=… VAANI_KEY_ALIAS=… VAANI_KEY_PASSWORD=… \
+  ./gradlew :app:assembleRelease -PvaaniApiBase=https://crm.example.com/api/v1
+./gradlew :app:verifyReleaseSigning      # the guard on its own; fails when anything is missing
+```
+
+Create the keystore once with `keytool -genkeypair -keystore vaani-release.jks -alias vaani -keyalg RSA
+-keysize 4096 -validity 10000` and keep it out of the repository. Back it up: losing it means no update
+can ever replace the installed app.
 
 The default API base is `http://10.0.2.2:3001/api/v1`, which is the emulator's alias for the host machine.
 Override it for a handset with `-PvaaniApiBase=http://<host-lan-ip>:3001/api/v1`; the debug build permits

@@ -16,12 +16,58 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// ---------------------------------------------------------------------------
+// Release signing
+//
+// A release APK is only distributable if it carries your key. There is deliberately
+// no fallback to the debug keystore: an APK signed with the public debug key cannot be
+// updated by a properly signed build, and Play rejects it. Values are read from the
+// environment so no keystore path or password ever lives in a tracked file.
+// ---------------------------------------------------------------------------
+fun envSecret(name: String): String? = System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseKeystorePath = envSecret("VAANI_KEYSTORE_PATH")
+val releaseKeystorePassword = envSecret("VAANI_KEYSTORE_PASSWORD")
+val releaseKeyAlias = envSecret("VAANI_KEY_ALIAS")
+val releaseKeyPassword = envSecret("VAANI_KEY_PASSWORD")
+
+val releaseSigningInputs = listOf(
+    "VAANI_KEYSTORE_PATH" to releaseKeystorePath,
+    "VAANI_KEYSTORE_PASSWORD" to releaseKeystorePassword,
+    "VAANI_KEY_ALIAS" to releaseKeyAlias,
+    "VAANI_KEY_PASSWORD" to releaseKeyPassword,
+)
+
+val releaseSigningProblem: String? = run {
+    val missing = releaseSigningInputs.filter { it.second == null }.map { it.first }
+    when {
+        missing.size == releaseSigningInputs.size -> "no release keystore is configured"
+        missing.isNotEmpty() -> "release signing is partially configured; missing ${missing.joinToString(", ")}"
+        !file(releaseKeystorePath!!).isFile -> "keystore not found at $releaseKeystorePath"
+        else -> null
+    }
+}
+
+val apiBase = (project.findProperty("vaaniApiBase") as String?)
+    ?: "http://10.0.2.2:3001/api/v1"
+
 android {
     namespace = "com.vaani.crm"
     compileSdk = 36
     // Pinned so CI installs exactly what the build uses. AGP 8.11 has no
     // build-tools;36.0.0 to fall back to, and the SDK channel does not publish it.
     buildToolsVersion = "35.0.0"
+
+    signingConfigs {
+        if (releaseSigningProblem == null) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.vaani.crm"
@@ -30,14 +76,13 @@ android {
         versionCode = 1
         versionName = "0.3.0"
 
-        val apiBase = (project.findProperty("vaaniApiBase") as String?)
-            ?: "http://10.0.2.2:3001/api/v1"
         buildConfigField("String", "API_BASE_URL", "\"$apiBase\"")
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -227,6 +272,39 @@ val checkLicenses by tasks.registering {
         }
         logger.lifecycle("Android licence gate passed for ${seen.size} modules")
     }
+}
+
+// ---------------------------------------------------------------------------
+// Release guard
+//
+// assembleRelease, bundleRelease and installRelease fail before doing any work when
+// there is no usable signing key or when the API base is not https. Failing here is
+// the point: an unsigned or debug-signed "release" looks finished and is not.
+// ---------------------------------------------------------------------------
+val verifyReleaseSigning by tasks.registering {
+    group = "verification"
+    description = "Fails when a release build has no signing key or targets a cleartext API."
+    doLast {
+        val problems = mutableListOf<String>()
+        if (releaseSigningProblem != null) {
+            problems.add(
+                "Release signing: $releaseSigningProblem. Set VAANI_KEYSTORE_PATH, " +
+                    "VAANI_KEYSTORE_PASSWORD, VAANI_KEY_ALIAS and VAANI_KEY_PASSWORD in the environment; " +
+                    "the debug key is never used as a fallback.",
+            )
+        }
+        if (!apiBase.startsWith("https://")) {
+            problems.add(
+                "Release builds need -PvaaniApiBase=https://<host>/api/v1 ; the current value $apiBase is the " +
+                    "emulator-only http alias and release builds block cleartext.",
+            )
+        }
+        if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n"))
+    }
+}
+
+tasks.matching { it.name in setOf("assembleRelease", "bundleRelease", "installRelease") }.configureEach {
+    dependsOn(verifyReleaseSigning)
 }
 
 tasks.named("check") { dependsOn(checkLicenses) }

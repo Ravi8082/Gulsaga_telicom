@@ -157,9 +157,9 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
 
 ## 5. Not built (stated so the gap is unmissable)
 
-- **4A-9 pilot kit, in progress**: SMTP transport is built and tested against a local relay; still missing a
-  signed release APK (only a debug APK is produced), invite flow rehearsal with a second person, and the weekly
-  usage telemetry digest.
+- **4A-9 pilot kit, in progress**: SMTP transport and fail-closed release signing are built and tested against a
+  local relay and a throwaway key; still missing invite flow rehearsal with a second person, the weekly usage
+  telemetry digest, and the real release keystore (nothing is distributable until you provide one).
 - **Phase 4B** entirely: transcription, call summaries, suggested dispositions, QA scorecards, coaching.
   Blocked on your decision about the provider and on sending customer audio off your infrastructure (DPDP).
 - **Phase 4D**: funnel analytics beyond the current stage table, follow-up channel routing, dialler campaigns,
@@ -205,3 +205,13 @@ and dropped invitations and password resets. It now has a real transport:
 
 Still unproven, and needing you: no real provider has accepted a message, so DNS, SPF/DKIM alignment and inbox
 placement are untested. A failed send is logged but not retried and the HTTP request still succeeds.
+
+**Release signing.** `assembleRelease`, `bundleRelease` and `installRelease` now depend on a
+`verifyReleaseSigning` task that fails before compiling when any of `VAANI_KEYSTORE_PATH`,
+`VAANI_KEYSTORE_PASSWORD`, `VAANI_KEY_ALIAS` or `VAANI_KEY_PASSWORD` is missing (or the keystore file does not
+exist), or when `vaaniApiBase` is not https. There is no debug-key fallback. Verified locally with a throwaway
+keystore outside the repository: the guard failed with nothing set, failed again with only the path set, passed
+with all four, and `assembleRelease` produced an APK whose `apksigner --print-certs` shows
+`CN=Vaani Pilot Test` (the debug certificate is absent) and whose DEX embeds the https base, not the
+`10.0.2.2` alias. The keystore and that APK were deleted afterwards. Your real key is still needed; until then
+no pilot build can be distributed.
