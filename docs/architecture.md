@@ -1,11 +1,12 @@
 # Vaani CRM — Architecture
 
-Phase 1 (foundation), the Phase 2 vertical slice (leads, pipeline, CSV import, outbound webhooks) and the
-Phase 3 calling core (calls, consented recordings, My Day, Team and Operations, the Android app).
+Phase 1 (foundation), the Phase 2 vertical slice (leads, pipeline, CSV import, outbound webhooks), the
+Phase 3 calling core (calls, consented recordings, My Day, Team and Operations, the Android app) and Phase 4A
+(pluggable recording storage with retention, Redis throttling, the BullMQ sweep, CSP and cookie enforcement).
 Everything described here exists in this repository and is covered by the tests named in
-[docs/phase-1-report.md](phase-1-report.md), [docs/phase-2-report.md](phase-2-report.md) and
-[docs/phase-3-report.md](phase-3-report.md). Features that are deliberately absent are listed at the end
-so nobody mistakes a folder for a capability.
+[docs/phase-1-report.md](phase-1-report.md), [docs/phase-2-report.md](phase-2-report.md),
+[docs/phase-3-report.md](phase-3-report.md) and [docs/phase-4-report.md](phase-4-report.md). Features that are
+deliberately absent are listed at the end so nobody mistakes a folder for a capability.
 
 ## 1. Repository layout
 
