@@ -508,5 +508,31 @@ FROM device_push_tokens ORDER BY created_at DESC;
 ```
 
 Recording files are under `var/recordings/<org-id>/<call-id>-<uuid>.<ext>` (git-ignored). Deleting a row
-without deleting the file leaves an orphan; the API deletes both, so prefer the endpoint. There is no
-retention purge yet.
+without deleting the file leaves an orphan; the API deletes both, so prefer the endpoint. Expired files are
+purged by `npm run recordings:retention` (or the BullMQ sweep when `REDIS_URL` is set).
+
+## Pilot rehearsal before the first two weeks
+
+This is the one pilot step that needs two people: an owner and a colleague with a different inbox and a
+phone. Do it once before counting usage, because it touches every integration at once (relay, invite token,
+web onboarding, mobile sign-in, call sync, dashboard).
+
+1. Confirm the relay: start the API and look for `mail.transport_ready`. If it is absent, fix `SMTP_*` before
+   going further — the API will not have started.
+2. As the owner on the web app: **Members → Invite**, using the colleague's real address and role `agent`.
+   Give it a team name you will recognise.
+3. The colleague opens the email on their phone, follows the invite link, sets a password, and lands on
+   My Day. If the email is missing, check spam and the relay's delivery log; do not continue until a real
+   message arrives — that delivery is the acceptance test for SMTP.
+4. The colleague installs the release APK (`assembleRelease` with your keystore) and signs in through
+   `POST /auth/mobile/login`.
+5. The colleague calls one lead from My Day, wraps up the call, and syncs. On the owner's **Operations**
+   screen the call must appear with the right agent and lead within a minute, and no call from the
+   colleague's personal log may appear.
+6. Optional but worth it: trigger a password reset for the colleague and confirm the link works once and
+   only once.
+7. Remove or suspend the test member if the colleague is not staying in the pilot, then run
+   `npm run usage:digest -- --days 14` and record the result.
+
+If any step fails, the pilot has not started; the failure will otherwise show up as "agents are not using
+it" two weeks later.
