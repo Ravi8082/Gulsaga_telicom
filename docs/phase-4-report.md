@@ -197,7 +197,8 @@ and dropped invitations and password resets. It now has a real transport:
 - `apps/api/test/mail-smtp.spec.ts` runs a real SMTP listener in-process: it checks the delivered
   To/Subject/body/From, exercises AUTH PLAIN/LOGIN, proves a bad password blocks startup, proves a production
   relay without TLS blocks startup, and proves a failed send is logged by code with no recipient or secret in
-  the log. `npm run verify` exits 0 with 174 tests (47 shared + 33 db + 94 api), and the licence gate passes.
+  the log. `npm run verify` exits 0 with 174 tests at that point (47 shared + 33 db + 94 api; 175 after §8),
+  and the licence gate passes.
 - `nodemailer` ships under **MIT-0** in every published version, which the licence gate rejected. MIT-0 is MIT
   minus the attribution clause, so it adds no obligation to a proprietary build; it is now in the approved set
   with the reasoning recorded in `DEPENDENCIES.md`. Say so if you want the gate to reject it anyway — the
@@ -223,3 +224,30 @@ last 14 days. It prints no names, phones, emails or notes. Run against `vaniCrm`
 5 calls by 4 agents across the two organizations (Meridian 4 calls / 3 agents, Asha 1 / 1), 80% connected,
 19 talk minutes, 0 recordings, and 4 agents with any call versus 0 calling daily — the gate is not met, as
 expected with one week of demo data.
+
+## 8. Update, 2026-11-02: lead export and daily operations trend (4D slice)
+
+4B is still blocked on your transcription/DPDP decision, so I took the unambiguous half of 4D — data leaving
+the product, and reading the existing data over time. Neither needed a schema change or a new provider.
+
+- **Lead CSV export.** `GET /api/v1/leads/export` requires `leads.export` in addition to a lead-view
+  permission, applies the same role scope and filters as the list, and caps at 50,000 rows (`X-Row-Count`, plus
+  `X-Export-Truncated: true` when the cap is hit). The web page shows **Export CSV** only to roles holding the
+  permission, and downloads the current filter selection rather than just the visible page.
+- **Safe for spreadsheets.** The file is UTF-8 with a BOM so Excel shows Indian names correctly, cells with
+  commas, quotes or newlines are quoted per RFC 4180, and any cell beginning with `=`, `+`, `-`, `@`, tab or CR
+  is prefixed with an apostrophe. A lead name or company arrives from the public form, so without that guard a
+  crafted name would execute as a formula when an operator opens the CSV.
+- **Audited.** Every export writes `lead.exported` with the row count, the sort and whether it was truncated;
+  the search text is deliberately not stored. Responses carry `Cache-Control: private, no-store`.
+- **Operations daily trend.** The dashboard now returns one zero-filled point per day in the workspace
+  timezone — leads created, calls, connected and won — alongside the existing funnel, and each funnel row now
+  carries its share of non-archived leads. The page renders the trend newest-first; the series sums exactly to
+  the period KPIs (asserted in tests). Ranges are capped at one year so the response stays bounded.
+- **Tests.** `leads.spec.ts` (11 tests) covers the agent 403, CSV headers/filename, BOM, comma and quote
+  escaping, formula neutralisation, a filtered export and the audit row. `calls.spec.ts` (8 tests) asserts 30
+  daily points for the default range and that daily totals reconcile with the KPIs. `npm run typecheck` passes.
+
+Still open in 4D: the follow-up message channel (needs a WhatsApp/SMS provider choice and the DPDP stance) and
+dialler campaigns (needs telephony, which is not in the approved stack). 4B remains stopped until you approve
+§6.5.

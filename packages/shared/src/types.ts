@@ -400,6 +400,17 @@ export interface OperationsFunnelRow {
   category: StageCategory;
   count: number;
   valuePaise: number;
+  /** Share of all non-archived leads currently in this stage, 0–1. */
+  share: number;
+}
+
+export interface OperationsDailyPoint {
+  /** YYYY-MM-DD in the workspace timezone. */
+  date: string;
+  leadsCreated: number;
+  calls: number;
+  connected: number;
+  wonLeads: number;
 }
 
 export interface OperationsSourceRow {
@@ -423,6 +434,8 @@ export interface OperationsDashboard {
   };
   funnel: OperationsFunnelRow[];
   sources: OperationsSourceRow[];
+  /** One entry per day in the range, oldest first, zero-filled. */
+  daily: OperationsDailyPoint[];
   agents: TeamMemberMetrics[];
 }
 

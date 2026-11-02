@@ -569,6 +569,13 @@ describe('phase 3: mobile auth, calls, sync, recordings and dashboards', () => {
     expect(ops.kpis.leadsCreated).toBeGreaterThanOrEqual(1);
     expect(ops.sources.some((row) => row.source === 'manual')).toBe(true);
     expect(ops.agents.length).toBeGreaterThanOrEqual(2);
+    expect(ops.daily).toHaveLength(30);
+    // The daily series must add up to the period KPIs it is derived from.
+    expect(ops.daily.reduce((sum, day) => sum + day.leadsCreated, 0)).toBe(ops.kpis.leadsCreated);
+    expect(ops.daily.reduce((sum, day) => sum + day.wonLeads, 0)).toBe(ops.kpis.wonLeads);
+    expect(ops.daily.reduce((sum, day) => sum + day.calls, 0)).toBe(ops.kpis.calls);
+    expect(ops.daily.reduce((sum, day) => sum + day.connected, 0)).toBe(ops.kpis.connected);
+    expect(ops.funnel.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1, 2);
 
     const badRange = await owner.agent.get(
       '/api/v1/dashboards/operations?from=2026-10-10&to=2026-10-01',

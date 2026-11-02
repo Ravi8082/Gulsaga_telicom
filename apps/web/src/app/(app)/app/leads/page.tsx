@@ -6,7 +6,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Loader2, Plus, Search, X } from 'lucide-react';
+import { Download, Loader2, Plus, Search, X } from 'lucide-react';
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCE_KEYS,
@@ -27,7 +27,13 @@ import {
   LEAD_STATUS_LABELS,
   rupeesToPaise,
 } from '@/lib/lead-format';
-import { useCreateLead, useLeadCounts, useLeadList, usePipelines } from '@/lib/leads';
+import {
+  downloadLeadsCsv,
+  useCreateLead,
+  useLeadCounts,
+  useLeadList,
+  usePipelines,
+} from '@/lib/leads';
 import { usePermissions } from '@/lib/session';
 import type { LeadFilters } from '@/lib/leads';
 
@@ -48,6 +54,9 @@ export default function LeadsPage() {
   });
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const canExport = permissions.has(PERMISSIONS.LEADS_EXPORT);
 
   const pipelines = usePipelines(canView);
   const leads = useLeadList(filters, canView);
@@ -68,26 +77,63 @@ export default function LeadsPage() {
     filters.q || filters.stageId || filters.status || filters.priority || filters.source,
   );
 
+  async function exportCsv() {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadLeadsCsv(filters);
+    } catch (caught) {
+      setExportError(
+        caught instanceof ApiError ? caught.message : 'The CSV could not be downloaded.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Leads"
         description="Every lead your role can see, newest first. Search by name or number, narrow by stage, and open a lead to log the call."
         actions={
-          <button
-            type="button"
-            onClick={() => setShowAdd((open) => !open)}
-            className="btn-primary btn-sm"
-          >
-            {showAdd ? (
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            {showAdd ? 'Close' : 'Add lead'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canExport ? (
+              <button
+                type="button"
+                onClick={() => void exportCsv()}
+                disabled={exporting}
+                className="btn-secondary btn-sm"
+              >
+                {exporting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Export CSV
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setShowAdd((open) => !open)}
+              className="btn-primary btn-sm"
+            >
+              {showAdd ? (
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {showAdd ? 'Close' : 'Add lead'}
+            </button>
+          </div>
         }
       />
+
+      {exportError ? (
+        <p role="alert" className="text-sm text-danger">
+          {exportError}
+        </p>
+      ) : null}
 
       {counts.data ? (
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-3 lg:grid-cols-6">

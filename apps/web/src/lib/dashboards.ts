@@ -99,3 +99,15 @@ export function formatDashboardDate(day: string): string {
     timeZone: 'UTC',
   });
 }
+
+/** Compact row label for the daily trend, e.g. "Mon, 3 Nov". */
+export function formatTrendDay(day: string): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return day;
+  return date.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}

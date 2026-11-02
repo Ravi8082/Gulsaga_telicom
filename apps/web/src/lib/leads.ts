@@ -19,7 +19,7 @@ import type {
   PipelineSummary,
   UpdateLeadInput,
 } from '@vaani/shared';
-import { authGet, authPatch, authPost } from '@/lib/api';
+import { authDownload, authGet, authPatch, authPost } from '@/lib/api';
 
 export type LeadSort = LeadListQuery['sort'];
 
@@ -158,4 +158,24 @@ export function useCommitImport() {
     mutationFn: (importId: string) => authPost<ImportResult>(`/imports/${importId}/commit`),
     onSuccess: () => invalidateLeadViews(client),
   });
+}
+
+/** Downloads the current filter selection, not just the visible page. */
+export async function downloadLeadsCsv(filters: LeadFilters): Promise<void> {
+  const params = new URLSearchParams();
+  for (const key of ['q', 'stageId', 'status', 'source', 'priority'] as const) {
+    const value = filters[key];
+    if (value) params.set(key, String(value));
+  }
+  params.set('sort', filters.sort);
+
+  const { blob, filename } = await authDownload(`/leads/export?${params.toString()}`);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename ?? 'vaani-leads.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

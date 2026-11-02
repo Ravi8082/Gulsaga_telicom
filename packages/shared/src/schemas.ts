@@ -363,6 +363,18 @@ export const leadListQuerySchema = z.object({
   sort: z.enum(['recent', 'created', 'follow_up', 'name']).default('recent'),
 });
 
+/** The list filters, without pagination: an export takes the whole scoped result. */
+export const leadExportQuerySchema = z.object({
+  q: z.string().trim().max(80).optional(),
+  stageId: z.string().uuid().optional(),
+  ownerUserId: z.string().uuid().optional(),
+  teamId: z.string().uuid().optional(),
+  status: leadStatusSchema.optional(),
+  source: leadSourceSchema.optional(),
+  priority: leadPrioritySchema.optional(),
+  sort: z.enum(['recent', 'created', 'follow_up', 'name']).default('recent'),
+});
+
 export const assignLeadSchema = z.object({
   ownerUserId: z.string().uuid().nullable(),
   teamId: z.string().uuid().nullable().optional(),
@@ -442,6 +454,7 @@ export type RetentionUpdateInput = z.infer<typeof retentionUpdateSchema>;
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;
 export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
 export type LeadListQuery = z.infer<typeof leadListQuerySchema>;
+export type LeadExportQuery = z.infer<typeof leadExportQuerySchema>;
 export type AssignLeadInput = z.infer<typeof assignLeadSchema>;
 export type MoveLeadStageInput = z.infer<typeof moveLeadStageSchema>;
 export type LeadBoardQuery = z.infer<typeof leadBoardQuerySchema>;
@@ -530,7 +543,14 @@ export const operationsQuerySchema = z
   .refine((value) => !value.from || !value.to || Date.parse(value.from) <= Date.parse(value.to), {
     message: 'The end date must be on or after the start date',
     path: ['to'],
-  });
+  })
+  // The dashboard returns one point per day, so an unbounded range is an
+  // unbounded response. A year is far more than any sales review needs.
+  .refine(
+    (value) =>
+      !value.from || !value.to || Date.parse(value.to) - Date.parse(value.from) <= 366 * 86_400_000,
+    { message: 'Choose a range of one year or less', path: ['to'] },
+  );
 
 export const registerPushTokenSchema = z.object({
   token: z.string().trim().min(16).max(4096),

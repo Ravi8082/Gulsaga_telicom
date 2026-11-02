@@ -14,6 +14,7 @@ import {
   type LeadBoard,
   type LeadCounts,
   type LeadDetail,
+  type LeadExportQuery,
   type LeadListQuery,
   type LeadOutcome,
   type LeadPriority,
@@ -123,6 +124,93 @@ const SORT_SQL: Record<LeadListQuery['sort'], string> = {
   follow_up: 'l.next_follow_up_at ASC NULLS LAST, l.created_at DESC',
   name: 'l.name ASC',
 };
+
+/** An export is buffered in memory, so it needs a ceiling. 50k rows is a full SMB book. */
+const EXPORT_MAX_ROWS = 50_000;
+
+const EXPORT_HEADER = [
+  'Name',
+  'Phone',
+  'Email',
+  'Company',
+  'City',
+  'Source',
+  'Stage',
+  'Status',
+  'Priority',
+  'Owner',
+  'Team',
+  'Value (INR)',
+  'Next follow-up',
+  'Last outcome',
+  'Created at',
+].join(',');
+
+export interface LeadCsvExport {
+  csv: string;
+  filename: string;
+  rowCount: number;
+  truncated: boolean;
+}
+
+interface ExportDbRow {
+  name: string;
+  phone: string;
+  email: string | null;
+  company: string | null;
+  city: string | null;
+  source: string;
+  stage_name: string;
+  status: string;
+  priority: string;
+  owner_name: string | null;
+  team_name: string | null;
+  value_paise: string | null;
+  next_follow_up_at: Date | null;
+  last_outcome: string | null;
+  created_at: Date;
+}
+
+/**
+ * Spreadsheet apps treat a leading =, +, - or @ as a formula. A lead name or
+ * company is attacker-controlled through the public form, so every cell is
+ * prefixed with an apostrophe when it could be read as one.
+ */
+function csvCell(value: string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '';
+  let text = value;
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function titleCase(value: string): string {
+  const spaced = value.replace(/_/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function csvRow(row: ExportDbRow): string {
+  return [
+    row.name,
+    row.phone,
+    row.email,
+    row.company,
+    row.city,
+    LEAD_SOURCE_LABELS[row.source as LeadSourceKey] ?? titleCase(row.source),
+    row.stage_name,
+    titleCase(row.status),
+    titleCase(row.priority),
+    row.owner_name ?? 'Unassigned',
+    row.team_name,
+    row.value_paise === null ? '' : (Number(row.value_paise) / 100).toFixed(2),
+    row.next_follow_up_at ? row.next_follow_up_at.toISOString() : '',
+    row.last_outcome
+      ? (LEAD_OUTCOME_LABELS[row.last_outcome as LeadOutcome] ?? titleCase(row.last_outcome))
+      : '',
+    row.created_at.toISOString(),
+  ]
+    .map(csvCell)
+    .join(',');
+}
 
 function isUniqueViolation(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && error.code === '23505');
@@ -237,6 +325,77 @@ export class LeadsService {
         page: query.page,
         pageSize: query.pageSize,
       };
+    });
+  }
+
+  /**
+   * The same rows the list shows, capped at EXPORT_MAX_ROWS. Reads go through
+   * the tenant transaction so RLS and the role scope both apply, and every run
+   * leaves an audit entry because lead data is leaving the product.
+   */
+  async exportCsv(
+    auth: AuthContext,
+    query: LeadExportQuery,
+    req?: AuthedRequest,
+  ): Promise<LeadCsvExport> {
+    const orgId = requireOrg(auth);
+    const scope = leadScopeFilter(auth, resolveLeadScope(auth));
+
+    return this.db.withTenant(orgId, auth.userId, async (client) => {
+      const params: unknown[] = [...scope.params];
+      const add = (value: unknown) => {
+        params.push(value);
+        return `$${params.length}`;
+      };
+      const where = [scope.where];
+
+      if (query.q) {
+        const like = add(`%${query.q}%`);
+        where.push(
+          `(l.name ILIKE ${like} OR l.phone_e164 ILIKE ${like} OR l.company ILIKE ${like} OR l.email::text ILIKE ${like})`,
+        );
+      }
+      if (query.stageId) where.push(`l.stage_id = ${add(query.stageId)}`);
+      if (query.ownerUserId) where.push(`l.owner_user_id = ${add(query.ownerUserId)}`);
+      if (query.teamId) where.push(`l.team_id = ${add(query.teamId)}`);
+      if (query.source) where.push(`l.source = ${add(query.source)}`);
+      if (query.priority) where.push(`l.priority = ${add(query.priority)}`);
+      where.push(query.status ? `l.status = ${add(query.status)}` : "l.status <> 'archived'");
+
+      // One extra row tells us whether the cap was hit without a second count.
+      const result = await client.query<ExportDbRow>(
+        `SELECT l.name, l.phone, l.email::text AS email, l.company, l.city, l.source,
+                s.name AS stage_name, l.status, l.priority,
+                u.full_name AS owner_name, t.name AS team_name,
+                l.value_paise::text AS value_paise, l.next_follow_up_at, l.last_outcome,
+                l.created_at
+         FROM leads l
+         JOIN pipeline_stages s ON s.id = l.stage_id
+         LEFT JOIN users u ON u.id = l.owner_user_id
+         LEFT JOIN teams t ON t.id = l.team_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY ${SORT_SQL[query.sort]}
+         LIMIT ${EXPORT_MAX_ROWS + 1}`,
+        params,
+      );
+
+      const truncated = result.rows.length > EXPORT_MAX_ROWS;
+      const rows = truncated ? result.rows.slice(0, EXPORT_MAX_ROWS) : result.rows;
+      const csv = [EXPORT_HEADER, ...rows.map(csvRow)].join('\r\n');
+      const filename = `vaani-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+
+      await this.audit.record(client, orgId, {
+        action: 'lead.exported',
+        entityType: 'lead_export',
+        entityId: null,
+        summary: `Exported ${rows.length} leads to CSV`,
+        actorUserId: auth.userId,
+        actorEmail: auth.email,
+        metadata: { rowCount: rows.length, truncated, sort: query.sort },
+        ...auditRequestMeta(req),
+      });
+
+      return { csv, filename, rowCount: rows.length, truncated };
     });
   }
 

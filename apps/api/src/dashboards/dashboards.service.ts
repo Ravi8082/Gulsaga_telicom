@@ -12,6 +12,7 @@ import {
   type MyDayDashboard,
   type MyDayQueueItem,
   type OperationsDashboard,
+  type OperationsDailyPoint,
   type OperationsFunnelRow,
   type OperationsQuery,
   type OperationsSourceRow,
@@ -65,6 +66,16 @@ function dateDiffDays(later: string, earlier: string): number {
   return Math.round(
     (Date.parse(`${later}T00:00:00Z`) - Date.parse(`${earlier}T00:00:00Z`)) / 86_400_000,
   );
+}
+
+/** Every calendar day from `from` to `to`, inclusive. Both are YYYY-MM-DD. */
+function enumerateDays(from: string, to: string): string[] {
+  const days: string[] = [];
+  const end = Date.parse(`${to}T00:00:00Z`);
+  for (let at = Date.parse(`${from}T00:00:00Z`); at <= end; at += 86_400_000) {
+    days.push(new Date(at).toISOString().slice(0, 10));
+  }
+  return days;
 }
 
 function mapMember(row: MemberRow): TeamMemberMetrics {
@@ -352,17 +363,71 @@ export class DashboardsService {
         [orgId, timezone, from, to],
       );
 
+      // Three small grouped queries rather than one join: the lead filters and
+      // call filters use different parameter lists, and merging in JS keeps the
+      // placeholder indexing obvious.
+      const createdDaily = await client.query<{ day: string; total: number }>(
+        `SELECT to_char((l.created_at AT TIME ZONE $2)::date, 'YYYY-MM-DD') AS day,
+                count(*)::int AS total
+         FROM leads l
+         WHERE l.organization_id = $1
+           AND (l.created_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+           ${leadFilterSql}
+         GROUP BY 1`,
+        leadParams,
+      );
+
+      const wonDaily = await client.query<{ day: string; total: number }>(
+        `SELECT to_char((l.updated_at AT TIME ZONE $2)::date, 'YYYY-MM-DD') AS day,
+                count(*)::int AS total
+         FROM leads l
+         WHERE l.organization_id = $1 AND l.status = 'won'
+           AND (l.updated_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+           ${leadFilterSql}
+         GROUP BY 1`,
+        leadParams,
+      );
+
+      const callDaily = await client.query<{
+        day: string;
+        calls: number;
+        connected: number;
+      }>(
+        `SELECT to_char((c.started_at AT TIME ZONE $2)::date, 'YYYY-MM-DD') AS day,
+                count(*)::int AS calls,
+                (count(*) FILTER (WHERE ${CONNECTED_OUTCOME_SQL}))::int AS connected
+         FROM calls c
+         WHERE c.organization_id = $1
+           AND (c.started_at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date
+           ${callFilters.join('')}
+         GROUP BY 1`,
+        callParams,
+      );
+
+      const createdByDay = new Map(createdDaily.rows.map((row) => [row.day, row.total]));
+      const wonByDay = new Map(wonDaily.rows.map((row) => [row.day, row.total]));
+      const callsByDay = new Map(callDaily.rows.map((row) => [row.day, row]));
+      const daily: OperationsDailyPoint[] = enumerateDays(from, to).map((date) => ({
+        date,
+        leadsCreated: createdByDay.get(date) ?? 0,
+        calls: callsByDay.get(date)?.calls ?? 0,
+        connected: callsByDay.get(date)?.connected ?? 0,
+        wonLeads: wonByDay.get(date) ?? 0,
+      }));
+
       const agents = await this.memberMetrics(client, orgId, timezone, true, auth.userId, from, to);
 
       const callTotals = calls.rows[0] ?? { calls: 0, connected: 0, talk: 0 };
       const leadTotals = leads.rows[0] ?? { leads_created: 0, won_leads: 0, overdue: 0 };
 
+      const funnelTotal = funnel.rows.reduce((sum, row) => sum + row.count, 0);
       const funnelRows: OperationsFunnelRow[] = funnel.rows.map((row) => ({
         stageId: row.stage_id,
         stageName: row.stage_name,
         category: row.category,
         count: row.count,
         valuePaise: Number(row.value_paise),
+        share: funnelTotal > 0 ? Math.round((row.count / funnelTotal) * 1000) / 1000 : 0,
       }));
       const sourceRows: OperationsSourceRow[] = sources.rows.map((row) => ({
         source: row.source,
@@ -392,6 +457,7 @@ export class DashboardsService {
         },
         funnel: funnelRows,
         sources: sourceRows,
+        daily,
         agents,
       };
     });

@@ -12,11 +12,14 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   assignLeadSchema,
   createLeadSchema,
   leadBoardQuerySchema,
+  leadExportQuerySchema,
   leadListQuerySchema,
   logActivitySchema,
   moveLeadStageSchema,
@@ -28,6 +31,7 @@ import {
   type LeadBoardQuery,
   type LeadCounts,
   type LeadDetail,
+  type LeadExportQuery,
   type LeadListQuery,
   type LeadRow,
   type LogActivityInput,
@@ -70,6 +74,24 @@ export class LeadsController {
     @Query(new ZodValidationPipe(leadBoardQuerySchema)) query: LeadBoardQuery,
   ): Promise<LeadBoard> {
     return this.leads.board(auth, query.pipelineId);
+  }
+
+  @Get('export')
+  @RequirePermissions(PERMISSIONS.LEADS_EXPORT)
+  async exportCsv(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Query(new ZodValidationPipe(leadExportQuerySchema)) query: LeadExportQuery,
+    @Req() req: AuthedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<string> {
+    const result = await this.leads.exportCsv(auth, query, req);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Row-Count', String(result.rowCount));
+    if (result.truncated) res.setHeader('X-Export-Truncated', 'true');
+    // The BOM makes Excel read the file as UTF-8, so Indian names survive the round trip.
+    return `\uFEFF${result.csv}`;
   }
 
   @Get(':id')

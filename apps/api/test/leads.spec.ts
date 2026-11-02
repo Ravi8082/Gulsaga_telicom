@@ -10,7 +10,7 @@ import type {
   Paginated,
   PipelineSummary,
 } from '@vaani/shared';
-import { prepareDatabase } from './helpers/db';
+import { adminQuery, prepareDatabase } from './helpers/db';
 import {
   createApi,
   createWorkspace,
@@ -58,6 +58,29 @@ describe('leads: create, timeline, board and role scope', () => {
   afterAll(async () => {
     await api?.app.close();
   });
+
+  async function acceptInvite(
+    slug: string,
+    roleKey: 'agent' | 'team_lead',
+    teamName: string,
+    fullName: string,
+  ): Promise<{ jar: CookieAgent; id: string }> {
+    const email = `${slug}.${Date.now().toString(36)}@vaani.test`;
+    const invited = await mutate(owner.agent, '/api/v1/orgs/invitations').send({
+      email,
+      roleKey,
+      teamName,
+    });
+    expect(invited.status).toBe(201);
+    const jar = freshAgent(api);
+    const accepted = await mutate(jar, '/api/v1/public/invitations/accept').send({
+      token: latestToken(api, email, 'invitation'),
+      fullName,
+      password: PASSWORD,
+    });
+    expect(accepted.status).toBe(200);
+    return { jar, id: (accepted.body as AuthResponse).user.id };
+  }
 
   it('starts with an empty lead list for a fresh workspace', async () => {
     const response = await owner.agent.get('/api/v1/leads');
@@ -285,26 +308,58 @@ describe('leads: create, timeline, board and role scope', () => {
     expect(columns.stages.every((column) => column.total === 0)).toBe(true);
   });
 
-  async function acceptInvite(
-    slug: string,
-    roleKey: 'agent' | 'team_lead',
-    teamName: string,
-    fullName: string,
-  ): Promise<{ jar: CookieAgent; id: string }> {
-    const email = `${slug}.${Date.now().toString(36)}@vaani.test`;
-    const invited = await mutate(owner.agent, '/api/v1/orgs/invitations').send({
-      email,
-      roleKey,
-      teamName,
+  it('exports the scoped list as CSV, refusing agents and neutralising formulas', async () => {
+    const agent = await acceptInvite('export-agent', 'agent', 'Mumbai outbound', 'Agent Esha');
+
+    const denied = await agent.jar.get('/api/v1/leads/export');
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('FORBIDDEN');
+
+    const trap = await mutate(owner.agent, '/api/v1/leads').send({
+      name: '=HYPERLINK("http://example.test","tap")',
+      phone: '9876543215',
+      company: 'Rao, "The" Builders',
+      city: 'Nashik',
+      source: 'manual',
     });
-    expect(invited.status).toBe(201);
-    const jar = freshAgent(api);
-    const accepted = await mutate(jar, '/api/v1/public/invitations/accept').send({
-      token: latestToken(api, email, 'invitation'),
-      fullName,
-      password: PASSWORD,
-    });
-    expect(accepted.status).toBe(200);
-    return { jar, id: (accepted.body as AuthResponse).user.id };
-  }
+    expect(trap.status).toBe(201);
+
+    const response = await owner.agent.get('/api/v1/leads/export');
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/csv');
+    expect(response.headers['content-disposition']).toMatch(
+      /^attachment; filename="vaani-leads-\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
+    expect(response.headers['cache-control']).toBe('private, no-store');
+
+    const text = response.text;
+    expect(text.startsWith('\uFEFFName,Phone,Email,Company,City,')).toBe(true);
+    const lines = text.split('\r\n');
+    expect(Number(response.headers['x-row-count'])).toBe(lines.length - 1);
+    expect(text).toContain('Ananya Rao');
+
+    // A leading = would run as a formula in Excel/Sheets; the apostrophe stops it,
+    // and the surrounding quotes are the normal CSV escaping for commas and quotes.
+    expect(text).toContain('"\'=HYPERLINK(""http://example.test"",""tap"")"');
+    expect(text).toContain('"Rao, ""The"" Builders"');
+    expect(text.startsWith('\uFEFF=HYPERLINK')).toBe(false);
+
+    const filtered = await owner.agent.get('/api/v1/leads/export?q=Ananya&sort=name');
+    expect(filtered.status).toBe(200);
+    const filteredLines = filtered.text.split('\r\n');
+    expect(filteredLines).toHaveLength(2);
+    expect(filteredLines[1]?.startsWith('Ananya Rao,')).toBe(true);
+
+    const unwanted = await owner.agent.get('/api/v1/leads/export?q=%3CHYPERLINK');
+    expect(unwanted.status).toBe(200);
+    expect(unwanted.text.split('\r\n')).toHaveLength(1);
+
+    const audits = await adminQuery<{ summary: string }>(
+      `SELECT summary FROM audit_logs
+       WHERE organization_id = $1 AND action = 'lead.exported'
+       ORDER BY id DESC LIMIT 1`,
+      [owner.org.id],
+    );
+    expect(audits[0]?.summary).toBe('Exported 0 leads to CSV');
+  });
 });

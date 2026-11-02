@@ -3,7 +3,7 @@
 An India-first, call-led sales CRM for teams of 5–200 agents. This repository contains the
 **Phase 1 foundation** — monorepo, database schema with row-level security, authentication and roles,
 organization onboarding, the audit log, the public website and the design system — plus the **Phase 2 lead
-slice** (leads, pipeline, CSV import, outbound webhooks) and the **Phase 3 calling core**: call records,
+slice** (leads, pipeline, CSV import/export, outbound webhooks) and the **Phase 3 calling core**: call records,
 consented recording sync, call-log privacy, My Day / Team / Operations and a native Android agent app.
 What is deliberately absent is listed at the bottom of this file and in the phase reports.
 
@@ -105,7 +105,7 @@ Public site: home, features, pricing, integrations, use cases, security, help, c
 request, plus the legal pages (terms, privacy, cookies, DPA). The web build emits 36 routes.
 
 Signed-in: onboarding wizard (each step persisted server-side), My Day (`/app`), members, roles, audit
-log, plan, settings, **leads list and detail**, **pipeline board**, **CSV import**, **Team** and
+log, plan, settings, **leads list and detail**, **pipeline board**, **CSV import/export**, **Team** and
 **Operations**.
 
 Lead visibility follows the role matrix: agents see their own leads, team leads see their team's, and
@@ -124,10 +124,11 @@ Roles implemented as a fixed matrix: owner, admin, manager, team_lead, agent, qa
 
 ## Not built yet (deliberately out of Phase 4)
 
-AI transcription/scoring/QA, WhatsApp and email conversations, tasks and reminders as records, lead
-export, API keys, webhook management UI, data export and a right-to-erasure workflow, billing checkout,
-push delivery (no Firebase project configured), 2FA/SSO, organization deletion, and on-device call
-recording. Email can go through SMTP (`MAIL_TRANSPORT=smtp`, verified at startup and mandatory in
+AI transcription/scoring/QA, WhatsApp and email conversations, tasks and reminders as records, API keys,
+webhook management UI, data export and a right-to-erasure workflow, billing checkout, push delivery (no
+Firebase project configured), 2FA/SSO, organization deletion, on-device call recording, follow-up message
+channels and dialler campaigns. Leads can now be exported as CSV (permission-gated) and Operations shows a
+daily activity trend. Email can go through SMTP (`MAIL_TRANSPORT=smtp`, verified at startup and mandatory in
 production) but no relay is configured in this checkout, so no real message has been sent from it. Redis
 throttling and the BullMQ retention sweep now exist but have never run against a live Redis — without
 `REDIS_URL` the queue stays inert and `npm run retention` is the only sweep. Webhook delivery is still

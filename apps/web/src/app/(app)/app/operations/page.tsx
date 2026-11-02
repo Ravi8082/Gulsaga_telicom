@@ -8,7 +8,12 @@ import { RefreshCw } from 'lucide-react';
 import { LEAD_SOURCE_LABELS, PERMISSIONS, ROLE_LABELS, type OperationsQuery } from '@vaani/shared';
 import { PageHeader, Panel } from '@/components/app/panel';
 import { StateDenied, StateEmpty, StateError, StateLoading } from '@/components/app/state';
-import { formatDuration, formatPercent, useOperationsDashboard } from '@/lib/dashboards';
+import {
+  formatDuration,
+  formatPercent,
+  formatTrendDay,
+  useOperationsDashboard,
+} from '@/lib/dashboards';
 import { formatPaise } from '@/lib/lead-format';
 import { usePermissions } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -130,6 +135,50 @@ export default function OperationsPage() {
             />
           </div>
 
+          <Panel
+            title="Daily trend"
+            description="Leads created, calls, connections and wins for each day in the range, newest first. Days use the workspace timezone."
+          >
+            <div className="-mx-2 max-h-80 overflow-auto">
+              <table className="w-full min-w-[36rem] text-sm">
+                <caption className="sr-only">Daily lead and call activity</caption>
+                <thead className="sticky top-0 bg-paper">
+                  <tr className="border-b border-line text-left text-xs uppercase tracking-[0.12em] text-muted">
+                    <th scope="col" className="px-2 py-2 font-semibold">
+                      Day
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      New leads
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Calls
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Connected
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Won
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {operations.data.daily
+                    .slice()
+                    .reverse()
+                    .map((day) => (
+                      <tr key={day.date} className="border-b border-line/70 last:border-0">
+                        <td className="px-2 py-2 text-ink">{formatTrendDay(day.date)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{day.leadsCreated}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{day.calls}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{day.connected}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{day.wonLeads}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+
           <div className="grid gap-5 lg:grid-cols-2">
             <Panel title="Pipeline funnel" description="Every non-archived lead by current stage.">
               {operations.data.funnel.every((row) => row.count === 0) ? (
@@ -156,7 +205,7 @@ export default function OperationsPage() {
                             {row.stageName}
                           </span>
                           <span className="tabular-nums text-muted">
-                            {row.count} · {formatPaise(row.valuePaise)}
+                            {row.count} · {formatPercent(row.share)} · {formatPaise(row.valuePaise)}
                           </span>
                         </div>
                         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">

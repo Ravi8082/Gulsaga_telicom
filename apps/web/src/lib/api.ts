@@ -131,3 +131,50 @@ export const authPost = <T>(path: string, body?: unknown) => authRequest<T>('POS
 export const authPatch = <T>(path: string, body?: unknown) => authRequest<T>('PATCH', path, body);
 export const authPut = <T>(path: string, body?: unknown) => authRequest<T>('PUT', path, body);
 export const authDelete = <T>(path: string) => authRequest<T>('DELETE', path, undefined);
+
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string | null;
+}
+
+function filenameFrom(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+  const raw = match?.[1]?.trim();
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** Binary download with the same cookie session and one-time refresh as authRequest. */
+async function download(path: string, allowRefresh = true): Promise<DownloadedFile> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { method: 'GET', credentials: 'include' });
+  } catch {
+    throw new ApiError(
+      'We could not reach the server. Check your connection and try again.',
+      'NETWORK',
+      0,
+    );
+  }
+
+  if (response.status === 401 && allowRefresh && !path.startsWith('/auth/')) {
+    if (await refreshSession()) return download(path, false);
+  }
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as RawError | null;
+    throw toApiError(response, payload);
+  }
+
+  return {
+    blob: await response.blob(),
+    filename: filenameFrom(response.headers.get('content-disposition')),
+  };
+}
+
+export const authDownload = (path: string) => download(path);
