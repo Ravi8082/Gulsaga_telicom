@@ -68,7 +68,7 @@ const WORKSPACE: NavItem[] = [
     icon: BarChart3,
     permissions: [PERMISSIONS.REPORTS_VIEW, PERMISSIONS.CALLS_VIEW_ALL],
   },
-  { href: '/app', key: 'nav.tasks', comingSoon: true },
+  { href: '/app/tasks', key: 'nav.tasks', anyPermission: LEAD_VIEWS },
   { href: '/app', key: 'nav.conversations', comingSoon: true },
   { href: '/app', key: 'nav.quotations', comingSoon: true },
   { href: '/app', key: 'nav.incentives', comingSoon: true },

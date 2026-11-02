@@ -1,12 +1,15 @@
 # Vaani CRM — Architecture
 
 Phase 1 (foundation), the Phase 2 vertical slice (leads, pipeline, CSV import, outbound webhooks), the
-Phase 3 calling core (calls, consented recordings, My Day, Team and Operations, the Android app) and Phase 4A
-(pluggable recording storage with retention, Redis throttling, the BullMQ sweep, CSP and cookie enforcement).
-Everything described here exists in this repository and is covered by the tests named in
+Phase 3 calling core (calls, consented recordings, My Day, Team and Operations, the Android app), Phase 4
+(pluggable recording storage with retention, Redis throttling, the BullMQ sweep, CSP and cookie enforcement,
+follow-up messages, dialler campaigns, call intelligence behind a provider seam) and Phase 5 (tasks and
+reminders, tenant API keys, organization data export with the right-to-erasure queue, durable webhook
+delivery). Everything described here exists in this repository and is covered by the tests named in
 [docs/phase-1-report.md](phase-1-report.md), [docs/phase-2-report.md](phase-2-report.md),
-[docs/phase-3-report.md](phase-3-report.md) and [docs/phase-4-report.md](phase-4-report.md). Features that are
-deliberately absent are listed at the end so nobody mistakes a folder for a capability.
+[docs/phase-3-report.md](phase-3-report.md), [docs/phase-4-report.md](phase-4-report.md) and
+[docs/phase-5-report.md](phase-5-report.md). Features that are deliberately absent are listed at the end so
+nobody mistakes a folder for a capability.
 
 ## 1. Repository layout
 
@@ -14,8 +17,8 @@ npm workspaces, strict TypeScript everywhere, no framework-generated ORM artefac
 
 | Workspace         | Name            | Purpose                                                                                                                                                                                                                                    |
 | ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/api`        | `@vaani/api`    | NestJS 11 HTTP API. Auth, organisations, members, invitations, audit log, public forms, leads, pipelines, CSV imports, webhooks, calls, recordings, dashboards, devices, health.                                                           |
-| `apps/web`        | `@vaani/web`    | Next.js 15 App Router. Public site, auth and onboarding, app shell, leads, pipeline, import, My Day, Team, Operations.                                                                                                                     |
+| `apps/api`        | `@vaani/api`    | NestJS 11 HTTP API. Auth, organisations, members, invitations, audit log, public forms, leads, pipelines, CSV imports, webhooks + outbox, calls, recordings, dashboards, devices, tasks, API keys, data export/erasure, health.            |
+| `apps/web`        | `@vaani/web`    | Next.js 15 App Router. Public site, auth and onboarding, app shell, leads, pipeline, import, My Day, Team, Operations, Tasks, Settings (API keys, data protection, retention).                                                             |
 | `apps/android`    | `com.vaani.crm` | Native Kotlin/Compose agent app: My Day, one-tap dial, wrap-up, call-log sync, recording upload, Team, Operations.                                                                                                                         |
 | `packages/shared` | `@vaani/shared` | Zod schemas, permission matrix, plan catalogue, Indian phone normalisation, call constants, copy constants. Browser + server + Android contract.                                                                                           |
 | `packages/db`     | `@vaani/db`     | SQL migrations, migrate/seed scripts, RLS tests.                                                                                                                                                                                           |
@@ -30,19 +33,23 @@ no REST resource outside that prefix except the two health endpoints, which are 
 ```
 Request
   └─ RequestContextMiddleware        assigns requestId, emits the single "request" log line on finish
-      └─ AuthGuard                   verifies the vaani_at cookie JWT or an Authorization: Bearer token
+      └─ AuthGuard                   verifies the vaani_at cookie JWT, a session Bearer token, or a vka_ tenant API key
           └─ AppThrottlerGuard       RATE_LIMIT_PER_MINUTE per signed-in agent (IP until there is one), per-route overrides
-              └─ PermissionsGuard    @RequirePermissions(...) all-of, @RequireAnyPermissions(...) any-of
+              └─ PermissionsGuard    @RequirePermissions(...) all-of, @RequireAnyPermissions(...) any-of, @RequireApiScopes(...) for keys
                   └─ CsrfGuard       Origin allow-list, then double-submit token for cookie mutations
                       └─ ZodValidationPipe   parses the body with a @vaani/shared schema
                           └─ Service         DbService.withTenant / withIdentity
   Any thrown AppError → AllExceptionsFilter → { requestId, code, message } with the HTTP status
 ```
 
-Guard order is declared in [app.module.ts:32-38](../apps/api/src/app.module.ts#L32-L38) and matters:
+Guard order is declared in [app.module.ts:73-77](../apps/api/src/app.module.ts#L73-L77) and matters:
 
 - `PermissionsGuard` throws `401` when there is no session and `403 NO_ACTIVE_ORG` when the session has
-  no active organization ([decorators.ts:45-63](../apps/api/src/common/decorators.ts#L45-L63)).
+  no active organization ([decorators.ts:57-75](../apps/api/src/common/decorators.ts#L57-L75)).
+- A **tenant API key** is denied everywhere except on the routes that list the scopes it holds
+  (`@RequireApiScopes(...)`, [decorators.ts:33-39](../apps/api/src/common/decorators.ts#L33-L39)). Opt-in
+  only: a route with no permission requirement is still closed to a key, so a new endpoint cannot
+  accidentally join the public integration surface.
 - `CsrfGuard` returns early for safe methods, and `if (!request.auth) return true` before checking the
   CSRF header ([csrf.guard.ts:22-41](../apps/api/src/common/csrf.guard.ts#L22-L41)). So the `x-csrf-token`
   header is only demanded from a browser that already holds a valid session cookie, while the **Origin**
@@ -51,22 +58,25 @@ Guard order is declared in [app.module.ts:32-38](../apps/api/src/app.module.ts#L
 
 ## 3. Data model
 
-26 tables across 14 migrations in [packages/db/migrations](../packages/db/migrations).
+37 tables across 23 migrations in [packages/db/migrations](../packages/db/migrations).
 
-| Group    | Tables                                                                                                                                 |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity | `users`, `sessions`, `auth_tokens`, `device_push_tokens`                                                                               |
-| Tenancy  | `organizations`, `teams`, `roles`, `permissions`, `role_permissions`, `organization_members`, `invitations`, `data_retention_policies` |
-| Audit    | `audit_logs`                                                                                                                           |
-| Billing  | `subscription_plans`, `subscriptions`                                                                                                  |
-| Public   | `demo_requests`, `contact_messages`                                                                                                    |
-| Sales    | `pipelines`, `pipeline_stages`, `leads`, `lead_activities`, `lead_imports`, `webhook_endpoints`, `webhook_deliveries`                  |
-| Calling  | `calls`, `call_recordings`                                                                                                             |
+| Group        | Tables                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity     | `users`, `sessions`, `auth_tokens`, `device_push_tokens`, `api_keys`                                                                   |
+| Tenancy      | `organizations`, `teams`, `roles`, `permissions`, `role_permissions`, `organization_members`, `invitations`, `data_retention_policies` |
+| Audit        | `audit_logs`                                                                                                                           |
+| Billing      | `subscription_plans`, `subscriptions`                                                                                                  |
+| Public       | `demo_requests`, `contact_messages`                                                                                                    |
+| Sales        | `pipelines`, `pipeline_stages`, `leads`, `lead_activities`, `lead_imports`                                                             |
+| Work         | `tasks`, `follow_up_messages`, `dialler_campaigns`, `campaign_agents`, `campaign_leads`                                                |
+| Calling      | `calls`, `call_recordings`                                                                                                             |
+| Intelligence | `call_transcripts`, `call_insights`, `qa_reviews`                                                                                      |
+| Integration  | `webhook_endpoints`, `webhook_deliveries`, `webhook_outbox`                                                                            |
+| Privacy      | `data_erasure_requests`                                                                                                                |
 
-RLS is `ENABLE`d **and** `FORCE`d on the 20 tenant-scoped tables: the 10 above plus the seven sales tables
-([0006_rls.sql](../packages/db/migrations/0006_rls.sql),
-[0010_leads_rls.sql](../packages/db/migrations/0010_leads_rls.sql)) and the three Phase 3 tables
-([0013_calls_rls.sql](../packages/db/migrations/0013_calls_rls.sql)). `sessions`, `auth_tokens`,
+RLS is `ENABLE`d **and** `FORCE`d on 31 tables: every tenant-scoped table plus `users` (which is readable
+only to the person it describes and to members of the same organization,
+[0006_rls.sql:82-95](../packages/db/migrations/0006_rls.sql#L82-L95)). `sessions`, `auth_tokens`,
 `permissions`, `subscription_plans`, `demo_requests` and `contact_messages` are not tenant tables and have
 no policies.
 
@@ -81,11 +91,14 @@ permissions ([lead-access.ts:27-60](../apps/api/src/leads/lead-access.ts#L27-L60
 to every lead query. The database still guarantees tenant isolation, which is the boundary that must never
 depend on application code.
 
-Three tables are append-only by grant: `lead_activities` and `webhook_deliveries` have `SELECT, INSERT` only,
+Four tables are append-only by grant: `lead_activities` and `webhook_deliveries` have `SELECT, INSERT` only,
 `calls` has `SELECT, INSERT, UPDATE` (wrap-ups are corrected after the fact) and no DELETE, and `audit_logs`
-keeps its Phase 1 restriction. Import batches are mutable because preview → commit updates one row; the
-original file is never stored, only the normalized candidate rows in `lead_imports.rows`
-([0011_import_batches.sql](../packages/db/migrations/0011_import_batches.sql)).
+keeps its Phase 1 restriction. `tasks`, `api_keys` and `data_erasure_requests` are also granted without
+DELETE — cancelling a task is a status, revoking a key is a timestamp, and an erased lead must leave its
+decision behind. Migration 0022 is the one place a hard DELETE is added to a CRM table:
+`GRANT DELETE ON leads`, used only by the audited erasure path. Import batches are mutable because preview →
+commit updates one row; the original file is never stored, only the normalized candidate rows in
+`lead_imports.rows` ([0011_import_batches.sql](../packages/db/migrations/0011_import_batches.sql)).
 
 `calls` has a composite foreign key `(organization_id, lead_id)` to `leads (organization_id, id)`, so even
 a missed application check cannot attach a call to another tenant's lead. `call_recordings` and
@@ -119,19 +132,58 @@ organization's own `message_days` / `transcript_days`. Deleting an expired trans
 derived `call_insights` row, so a summary cannot outlive the transcript it came from; human `qa_reviews`
 are left with the call record. Each organization that loses rows gets one audit entry per data type.
 
+### Durable webhook delivery
+
+An event is written, not fired. Inside the same tenant transaction that inserts or moves a lead,
+`WebhookOutboxService.enqueue()` inserts one `webhook_outbox` row per active endpoint subscribed to that
+event (`lead.created`, `lead.stage_changed`, `lead.assigned`). If the lead transaction rolls back, the queue
+row rolls back with it, so a receiver never hears about a lead that does not exist.
+
+A drain (BullMQ repeatable job when `REDIS_URL` is set, otherwise a timer —
+[webhook.queue.ts](../apps/api/src/queue/webhook.queue.ts)) claims a batch with the `SECURITY DEFINER`
+`webhook_outbox_claim(batch, lease)` from migration 0023: `FOR UPDATE … SKIP LOCKED` plus a lease
+timestamp, so two API replicas cannot send the same event, and a row left `delivering` by a process that
+died is reclaimable after `WEBHOOK_LEASE_SECONDS`. Each claim increments `attempts`; on success the row is
+deleted and the endpoint's `failure_count` resets, on failure the row stays with
+`next_attempt_at = now() + WEBHOOK_BACKOFF_SECONDS · 2^(attempt-1)` (capped at one hour) until
+`WEBHOOK_MAX_ATTEMPTS` turns it `dead` for an operator to replay from
+`POST /webhooks/outbox/:id/replay`. `webhook_deliveries` remains the append-only attempt log — the outbox
+is the work queue, the history is separate, and a delivered event is removed from the queue rather than
+marked, which keeps the due index small.
+
+`webhook_outbox.lead_id` deliberately has no foreign key (same reason as
+`data_erasure_requests.lead_id`): approved erasure must be able to delete queued events for that lead, and
+`cancelForLead()` does exactly that before an event can leave the building. The API surface for the queue is
+`GET /webhooks/outbox` and the replay route, both session-only — a tenant API key cannot read or replay it.
+
 ### Database roles
 
-| Role             | Used by                        | Reach                                                                                                                                                                                                                                            |
-| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `vaani_app`      | tenant data path               | tenant tables only, through RLS policies (Phase 2 adds the seven sales tables; Phase 3 adds `calls`, `call_recordings`, `device_push_tokens`; `lead_activities`, `webhook_deliveries` and `calls` are not freely mutable — see the grants above) |
-| `vaani_auth`     | identity path (login, refresh) | `users`, `sessions`, `auth_tokens`, plus narrow read policies on `organizations`, `roles`, `invitations` needed to build a session                                                                                                               |
-| `vaani_platform` | reserved, unused in Phase 1    | `BYPASSRLS` — no code connects as this role                                                                                                                                                                                                      |
+| Role             | Used by                        | Reach                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vaani_app`      | tenant data path               | tenant tables only, through RLS policies (Phase 2 adds the sales tables; Phase 3 `calls`, `call_recordings`, `device_push_tokens`; Phase 4 `follow_up_messages`, campaigns and intelligence; Phase 5 `tasks`, `api_keys`, `data_erasure_requests`, `webhook_outbox`; the append-only tables and the no-DELETE tables are not freely mutable — see the grants above) |
+| `vaani_auth`     | identity path (login, refresh) | `users`, `sessions`, `auth_tokens`, plus narrow read policies on `organizations`, `roles`, `invitations` needed to build a session                                                                                                                                                                                                                                  |
+| `vaani_platform` | reserved, unused               | `BYPASSRLS` — no code connects as this role                                                                                                                                                                                                                                                                                                                         |
 
 The split is enforced by grants in [0007_grants.sql](../packages/db/migrations/0007_grants.sql); the
 identity pool physically cannot read `audit_logs`.
 
-### The one exception to be aware of
+### The exceptions: SECURITY DEFINER functions
 
+Seven functions run with owner privileges and therefore bypass RLS. Each is `REVOKE`d from PUBLIC and granted
+only to `vaani_app`, and each is the only way its job can be done, because the job is cross-tenant by
+definition:
+
+| Function                            | Migration | Why it must cross tenants                                                                  |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `auth_list_user_organizations`      | 0008      | answers "which organizations may this user switch to" before an active organization exists |
+| `recordings_delete_expired`         | 0014      | retention sweep, returns the storage keys it deleted                                       |
+| `follow_up_messages_delete_expired` | 0016      | same sweep, message window                                                                 |
+| `call_transcripts_delete_expired`   | 0019      | same sweep, transcript window plus derived insights                                        |
+| `auth_resolve_api_key`              | 0021      | turns a bearer key into its organization and scopes; no tenant context exists yet          |
+| `auth_touch_api_key`                | 0021      | stamps `last_used_at` on the key row, at most once a minute                                |
+| `webhook_outbox_claim`              | 0023      | leases pending events across every workspace in one drain                                  |
+
+The first of these deserves the most care:
 `auth_list_user_organizations`
 ([0008_org_list_function.sql](../packages/db/migrations/0008_org_list_function.sql)) is
 `SECURITY DEFINER`. It runs with owner privileges and therefore bypasses RLS; the membership join inside
@@ -192,8 +244,16 @@ row `FOR UPDATE` inside one tenant transaction, inserting leads with
   `/app/operations` shows the funnel, source mix and call volume for a selectable window. Access follows
   the same permissions as the API (`org.view`; `reports.view` or `calls.view.team`; both `reports.view`
   and `calls.view.all`).
-- The sidebar marks call queue, follow-ups, tasks, conversations, quotations, incentives, performance and
-  AI coach as **Coming soon** rather than linking to empty pages
+- Phase 5 screens: `/app/tasks` is the workspace task board (open/done/cancelled filters, assignee and lead
+  columns, inline complete/cancel, add-task panel) —
+  [page.tsx](<../apps/web/src/app/(app)/app/tasks/page.tsx>); My Day grows a task list with its own
+  due-today / overdue / upcoming counts; `/app/leads/[id]` gains a per-lead task list and, for an owner with
+  `data.delete`, the erasure request form; `/app/settings` gains the API-keys panel (create shows the token
+  exactly once) and the data-protection panel (organization export + the erasure queue with approve/reject).
+  Tasks are gated by `leads.view.*`, API keys by `api_keys.manage`, export by `data.export` and the decision
+  buttons by `data.delete`.
+- The sidebar marks conversations, quotations, incentives, performance and AI coach as **Coming soon**
+  rather than linking to empty pages
   ([app-shell.tsx](../apps/web/src/components/app/app-shell.tsx)).
 - **There is no `middleware.ts`.** `/app/*` is guarded client-side by
   [session.ts](../apps/web/src/lib/session.ts), which reads `/auth/me` and redirects on 401. The API
@@ -266,17 +326,24 @@ plan code or schema shape cannot drift between tiers. Notable pieces:
   `logActivitySchema`, `importRowsSchema` (max 2000 rows), `createWebhookSchema`, `createCallSchema`,
   `updateCallSchema`, `callLogSyncSchema`, `callListQuerySchema`, `registerPushTokenSchema`,
   `operationsQuerySchema`, `sendFollowUpSchema`, `followUpListQuerySchema`, `createCampaignSchema`,
-  `campaignActionSchema` and `qaReviewSchema`.
+  `campaignActionSchema`, `qaReviewSchema`, `createTaskSchema`, `updateTaskSchema`, `taskListQuerySchema`,
+  `createApiKeySchema`, `createErasureRequestSchema` and `rejectErasureRequestSchema`.
 - [constants.ts](../packages/shared/src/constants.ts) — default pipeline stages, lead statuses, priorities,
   outcomes, source keys, follow-up channels, campaign statuses/assignment modes, call
-  directions/sources/recording states, call sentiments, transcript languages and the fixed six-item QA
-  rubric, with their labels.
+  directions/sources/recording states, call sentiments, transcript languages, the fixed six-item QA
+  rubric, task statuses/priorities, API-key scopes and token prefix, erasure-request statuses, webhook
+  outbox statuses and the caps that the API and the UI must agree on, with their labels.
 
-`roles.manage`, `leads.export`, `qa.review`, `reports.view` (dashboards only today), `integrations.manage`
-(webhooks only), `api_keys.manage`, `data.export`, `data.delete` and `billing.manage` are declared in the
-matrix before their full surfaces exist. `leads.*`, `follow_ups.send`, `campaigns.manage`, `calls.*`,
-`recordings.*`, `integrations.manage` and `reports.view` now have endpoints; the rest are reserved names so
-Phase 4 does not invent a parallel vocabulary.
+`API_SCOPE_PERMISSIONS` / `permissionsForApiScopes()` in
+[permissions.ts](../packages/shared/src/permissions.ts) map each API-key scope to the narrowest set of
+real permissions a service needs, so a key never inherits a person's whole matrix.
+
+`billing.manage` is still a reserved name with no endpoint behind it — there is no checkout, only the plan
+catalogue and the seeded subscription row. `roles.manage` gates the web roles screen, but the role list it
+reads needs no special permission at the API, so custom-role editing is not in this tree. Everything else in
+the matrix now has a surface: `leads.*`, `leads.export`, `follow_ups.send`, `campaigns.manage`, `calls.*`,
+`recordings.*`, `qa.review`, `reports.view`, `integrations.manage` (webhooks), `api_keys.manage`,
+`data.export` and `data.delete`.
 
 ### 6.1 Phase 4D and 4B tables
 
@@ -292,6 +359,25 @@ Phase 4 does not invent a parallel vocabulary.
   and reference `calls(organization_id, id)` with a composite foreign key, so a row cannot cross tenants.
   Migration 0019 sweeps transcripts and derived insights past `transcript_days`; QA reviews stay with the
   call.
+
+### 6.2 Phase 5 tables
+
+- `tasks` (0020) — a title, optional notes, a `due_at`, a priority and exactly one assignee. `lead_id` is
+  nullable for internal work and is a composite FK on `(organization_id, lead_id)`, so a task cannot point at
+  another workspace's lead. No DELETE grant: cancelling is `status = 'cancelled'`.
+- `api_keys` (0021) — `key_hash` is a SHA-256 of the whole token and is the only value stored; `key_prefix`
+  (8 chars) exists so a list row can be matched to a token a user is holding. `scopes text[]` is checked
+  against the five published scopes and cannot be empty; `expires_at` is NOT NULL (default 90 days, cap 365).
+  Revoking stamps `revoked_at` instead of deleting, so the audit trail keeps the key's identity.
+  `auth_resolve_api_key(hash)` returns the organization, creator and scopes for a hash and is the only way
+  to look one up; `auth_touch_api_key(id)` records `last_used_at` at most once a minute.
+- `data_erasure_requests` (0022) — the reviewed exception to "leads are archived, never deleted". `lead_id`
+  has **no** FK, because the request must outlive the lead it describes; `lead_name` is a snapshot taken at
+  request time and is set to NULL when the erasure completes, so the decision trail survives without
+  keeping the person's name. Same migration adds `GRANT DELETE ON leads`.
+- `webhook_outbox` (0023) — the durable delivery queue described in §3. `lead_id` again has no FK so an
+  erased lead's queued events can be purged; `last_error` is capped at 300 chars and holds a class
+  (`HTTP 500`, an Error name), never a response body.
 
 ## 7. Tooling and environment
 
@@ -319,31 +405,50 @@ Phase 4 does not invent a parallel vocabulary.
   and debug unit-test classpaths against the approved set; its three coordinate exceptions are documented
   in [apps/android/app/build.gradle.kts](../apps/android/app/build.gradle.kts) and in the Phase 3 report.
 
-## 8. Not built yet (Phase 4+)
+## 8. Not built yet
 
-No real AI provider (transcription, summaries and QA scorecards exist but analysis stays off until one is
-configured), no WhatsApp or SMS sending, no Gmail/Microsoft reply sync, no cloud telephony or SIP, no
-tasks/reminders as first-class records, no inbound lead API or API keys, no tenant-wide data export or
-right-to-erasure workflow, no billing checkout, no 2FA/SSO, no push delivery configuration (the API stores
-FCM tokens but no Firebase project exists), and no Android on-device call recording. Webhook delivery is still
-in-process and best effort.
+Stated so nobody mistakes a folder for a capability.
+
+- **No real AI provider.** Transcription, summaries, suggested dispositions and QA scorecards exist behind
+  the `CALL_AI_PROVIDER` seam, but `none` (the default) refuses analysis with `503` and `stub` never touches
+  audio and is refused in production.
+- **No WhatsApp or SMS sending.** `POST /follow-ups` accepts the `whatsapp` and `sms` channel names so the UI
+  and history are ready, but refuses them until a provider is connected: they reply that the channel is not
+  connected and tell the agent to paste the message. Only `email` goes out, through the same SMTP relay as
+  invitations and resets. A failed send is recorded on the `follow_up_messages` row and is not retried.
+- **No Gmail/Microsoft reply sync, no cloud telephony or SIP, no inbound call control.** `ACTION_DIAL` is
+  still the only thing the phone does, and on-device call recording remains deliberately absent.
+- **No billing checkout and no 2FA/SSO.**
+- **No push delivery configuration.** The API stores and rotates FCM tokens and unregisters them on
+  sign-out, but no Firebase project exists in this tree, so the Android app reports "push delivery is not
+  configured" and relies on local reminders plus manual sync.
+- **No web UI for the webhook surface.** Endpoints are managed through the API, and the queue is read through
+  `GET /webhooks/outbox` / `POST /webhooks/outbox/:id/replay`; there is no screen for either, and no listing
+  of `webhook_deliveries` history in the browser. There is still no signing-secret rotation (delete and
+  re-create the endpoint), and repeated failures are counted but never disable an endpoint by themselves.
+- **Tasks are web + API only.** The Android app did not change in Phase 5, so an agent's task list is not yet
+  in My Day on the handset.
+- **Erasure covers the workspace's own lead data, not the paper trail around it.** `audit_logs` rows and
+  `webhook_deliveries` payloads that mention the lead stay, because the record of a decision is required to
+  prove the decision happened; the export bundle and the erasure counters say what was removed.
+- **The data export is a JSON document, not a media archive.** Recording rows are exported as metadata
+  (mime type, size, checksum, consent timestamp) — audio bytes stay in the bucket or on disk and are removed
+  by erasure and retention, never handed back in the bundle.
 
 Email has two transports: `file` writes JSON into `var/mailbox` for development, `smtp` relays real
-messages. Production refuses `file`, and an unreachable or rejecting relay stops the API at startup. A
-failed send is logged with an error code and is not retried.
+messages. Production refuses `file`, and an unreachable or rejecting relay stops the API at startup.
 
 Recordings moved out of that list in Phase 4A: `STORAGE_DRIVER=s3` puts them in an S3-compatible bucket
 (AWS S3 or Cloudflare R2), playback can be a short signed URL, and `npm run recordings:retention` purges
 files past each organization's `data_retention_policies.recording_days`. `local` remains the default driver.
+Tasks, API keys, tenant-wide export, the erasure workflow and durable webhook delivery moved out in Phase 5.
 
-Webhook endpoints can be created, listed and deleted through the API, but there is **no web UI** for them and
-no endpoint that lists `webhook_deliveries`; the delivery table is read directly in SQL today. There is no
-retry queue, no signature rotation and no automatic disabling after repeated failures.
-
-`REDIS_URL` is opt-in and switches on two things that stay inert while it is empty: the throttle counters move
-from this process to Redis ([redis.ts](../apps/api/src/common/redis.ts), so replicas share one budget), and the
-recording sweep becomes a BullMQ job scheduler plus worker inside the API process
-([retention.queue.ts](../apps/api/src/queue/retention.queue.ts)), upserted under the fixed id
-`retention-sweep` so restarts and extra replicas cannot stack crons. `npm run recordings:retention` remains
-the manual path and the only one that works without Redis. Only one queue exists today; webhook retries and
-imports are still in-process.
+`REDIS_URL` is opt-in and switches on the schedulers that stay inert while it is empty: the throttle counters
+move from this process to Redis ([redis.ts](../apps/api/src/common/redis.ts), so replicas share one budget),
+and the two background jobs become BullMQ — the recording/message/transcript sweep
+([retention.queue.ts](../apps/api/src/queue/retention.queue.ts), fixed id `retention-sweep`) and the webhook
+drain ([webhook.queue.ts](../apps/api/src/queue/webhook.queue.ts), fixed id `webhook-drain`). Both are
+upserted under a fixed id, so restarts and extra replicas cannot stack timers. Without Redis each runs on an
+in-process timer instead, which is safe for the drain precisely because the events live in Postgres, not in
+the queue. `npm run recordings:retention` remains the manual sweep path and the only one that works without
+Redis; there is no manual webhook-drain command yet, and CSV imports stay inside the request.

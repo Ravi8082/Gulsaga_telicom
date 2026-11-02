@@ -78,6 +78,11 @@ Open <http://localhost:3000>. The API is <http://localhost:3001/api/v1> with `GE
 | `RATE_LIMIT_PER_MINUTE`                                              | `120`                 | global per-agent budget; sign-in, public forms and call writes keep tighter per-route limits.                                                                 |
 | `RETENTION_CRON`                                                     | `10 2 * * *`          | 5-field cron for the queued sweep; used only when `REDIS_URL` is set.                                                                                         |
 | `RETENTION_TIMEZONE`                                                 | `Asia/Kolkata`        | IANA zone the sweep cron is read in.                                                                                                                          |
+| `WEBHOOK_MAX_ATTEMPTS`                                               | `6`                   | sends per queued event before it is dead-lettered; 1-20.                                                                                                      |
+| `WEBHOOK_BACKOFF_SECONDS`                                            | `30`                  | first retry delay, doubled each attempt up to a one-hour ceiling.                                                                                             |
+| `WEBHOOK_BATCH` / `WEBHOOK_LEASE_SECONDS`                            | 25, 120               | outbox rows claimed per drain; seconds before an abandoned `delivering` lease is reclaimed.                                                                   |
+| `WEBHOOK_TIMEOUT_MS`                                                 | `5000`                | per-request receiver timeout; 500-30000.                                                                                                                      |
+| `WEBHOOK_POLL_SECONDS` / `WEBHOOK_AUTO_DRAIN`                        | 15, `true`            | drain cadence. With `REDIS_URL` it is a BullMQ repeatable job, otherwise an in-process timer; `false` leaves draining to the operator.                        |
 | `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`              | empty                 | all set or all blank; blank disables push and the app reports it.                                                                                             |
 | `CALL_AI_PROVIDER`                                                   | `none`                | `none` refuses analysis with `503`. `stub` is a demo provider that never touches audio and is **refused in production**. A real provider is not in this tree. |
 
@@ -406,11 +411,28 @@ is written until commit, so fixing the file and previewing again is safe.
 start a new preview from the corrected file rather than retrying the commit.
 
 **A webhook is not arriving.** The endpoint must be a public `https://` URL; IP literals, `localhost`,
-`.local` and `.internal` are rejected at creation (`422`). Delivery is best-effort with a 5 s timeout, no
-retry, and runs after the lead transaction commits, so an API restart in between loses the attempt. Any
-non-2xx is recorded as a failure; look at `last_success_at`, `last_failure_at` and `failure_count` on
-`webhook_endpoints`, and at the newest rows of `webhook_deliveries` (queries below). The `error` column holds
-the HTTP status or the exception class only.
+`.local` and `.internal` are rejected at creation (`422`). Since Phase 5D an event is queued in
+`webhook_outbox` **inside** the lead transaction and sent by a later drain, so the first question is whether
+the row is queued at all, then whether a drain is running. Read the queue with `GET /api/v1/webhooks/outbox`
+(needs `integrations.manage`, session-only; it returns status, attempts, `last_error` and `nextAttemptAt` per
+row, plus counts by status) or with the SQL below. Then check, in order:
+
+- `status = 'pending'` and nothing moves → no drain is running. `WEBHOOK_AUTO_DRAIN=false`, or a process with
+  `REDIS_URL` set but the API not started, leaves events waiting. Run the API, or set `WEBHOOK_POLL_SECONDS`.
+- `status = 'retrying'` → the receiver answered non-2xx or timed out (`WEBHOOK_TIMEOUT_MS`, default 5 s).
+  It retries on `nextAttemptAt` with doubling backoff, capped at one hour.
+- `status = 'delivering'` for longer than `WEBHOOK_LEASE_SECONDS` → a worker died mid-send; the next drain
+  reclaims the lease on its own.
+- `status = 'dead'` → `WEBHOOK_MAX_ATTEMPTS` (default 6) is exhausted. Fix the receiver, then
+  `POST /api/v1/webhooks/outbox/:id/replay` to reset it to `pending` with `attempts = 0`. Replaying is
+  audited as `integrations.webhook_replayed`.
+- The endpoint is switched off (`is_active = false`) → its queued rows wait; they do not burn attempts and
+  resume when it is re-activated.
+
+`last_success_at`, `last_failure_at` and `failure_count` on `webhook_endpoints` summarise the receiver, and
+every individual attempt stays in the append-only `webhook_deliveries` (queries below). The `error` column
+holds the HTTP status or the exception class only — never a response body. A lead deleted through approved
+erasure also has its queued events deleted, so an erased lead cannot leave through the queue.
 
 **An agent gets `404` for a lead they can see in a list elsewhere.** Visibility is `own`/`team`/`all`.
 `leads.view.own` only returns leads where `owner_user_id` is that user; `leads.view.team` adds leads on their
@@ -462,7 +484,8 @@ process, so a second API replica counts separately — set it before scaling out
 
 ## 10. Inspecting Phase 2 data
 
-There is no web UI for import batches or webhook deliveries yet. Use `ADMIN_DATABASE_URL` (which bypasses
+There is no web UI for import batches or webhook history yet. `GET /api/v1/webhooks/outbox` shows what is
+still waiting to be sent; the attempt history below is SQL-only. Use `ADMIN_DATABASE_URL` (which bypasses
 RLS — local/operator use only, never the API role) to inspect them:
 
 ```sql
@@ -513,6 +536,51 @@ FROM device_push_tokens ORDER BY created_at DESC;
 Recording files are under `var/recordings/<org-id>/<call-id>-<uuid>.<ext>` (git-ignored). Deleting a row
 without deleting the file leaves an orphan; the API deletes both, so prefer the endpoint. Expired files are
 purged by `npm run recordings:retention` (or the BullMQ sweep when `REDIS_URL` is set).
+
+## 12. Inspecting Phase 5 data
+
+Use `ADMIN_DATABASE_URL` (bypasses RLS — local/operator use only). `GET /api/v1/webhooks/outbox` and
+`POST /api/v1/webhooks/outbox/:id/replay` cover the common queue cases from the API side; these queries are
+for when you need the raw rows.
+
+```sql
+-- what is waiting, and when the next attempt is due (a delivered row is deleted, so whatever
+-- is in this table has not left yet)
+SELECT status, count(*) FROM webhook_outbox GROUP BY status ORDER BY status;
+SELECT o.created_at, o.event_type, o.status, o.attempts, o.next_attempt_at,
+       o.last_error, e.url
+FROM webhook_outbox o JOIN webhook_endpoints e ON e.id = o.endpoint_id
+ORDER BY o.next_attempt_at LIMIT 30;
+
+-- dead-lettered events an operator has to decide about
+SELECT id, event_type, attempts, last_error, updated_at
+FROM webhook_outbox WHERE status = 'dead' ORDER BY updated_at DESC;
+
+-- open work by assignee
+SELECT u.full_name AS assignee, count(*) FILTER (WHERE t.due_at < now()) AS overdue,
+       count(*) FILTER (WHERE t.due_at >= now()) AS later,
+       min(t.due_at) FILTER (WHERE t.status = 'open') AS earliest
+FROM tasks t
+JOIN users u ON u.id = t.assigned_user_id
+WHERE t.status = 'open'
+GROUP BY u.full_name ORDER BY overdue DESC;
+
+-- keys that are live, expiring soon or already dead weight
+SELECT k.name, k.key_prefix, k.scopes, k.last_used_at, k.expires_at, k.revoked_at,
+       u.email AS owner, o.name AS organization
+FROM api_keys k
+JOIN users u ON u.id = k.created_by
+JOIN organizations o ON o.id = k.organization_id
+ORDER BY k.revoked_at NULLS FIRST, k.expires_at;
+
+-- erasure queue: the decision trail, not the person
+SELECT created_at, status, lead_name, reason, requested_by, decided_by, completed_at
+FROM data_erasure_requests ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 30;
+```
+
+A completed erasure row has `lead_name = NULL` on purpose — see security.md §12. The lead it describes is
+already gone, along with its activities, calls, recordings, transcripts, insights, QA reviews, follow-ups,
+tasks, campaign links and any event that was still queued for it.
 
 ## Pilot rehearsal before the first two weeks
 

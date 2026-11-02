@@ -7,9 +7,13 @@ import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2'
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
+  API_KEY_SCOPES,
+  API_KEY_TOKEN_PREFIX,
   firstIncompleteStep,
   isSetupComplete,
   normalizeOnboardingProgress,
+  permissionsForApiScopes,
+  type ApiKeyScope,
   type AuthResponse,
   type ChangePasswordInput,
   type Locale,
@@ -74,6 +78,13 @@ interface SessionInsertRow {
   id: string;
 }
 
+interface ApiKeyLookupRow {
+  key_id: string;
+  org_id: string;
+  key_user_id: string;
+  key_scopes: string[];
+}
+
 export interface AuthTokensAndSession {
   tokens: AuthTokens;
   sessionId: string;
@@ -124,6 +135,7 @@ export class AuthService {
   async resolveSession(req: AuthedRequest): Promise<AuthContext | null> {
     const header = req.header('authorization') ?? '';
     const bearer = /^Bearer\s+(\S+)$/i.exec(header)?.[1] ?? null;
+    if (bearer?.startsWith(API_KEY_TOKEN_PREFIX)) return this.resolveApiKey(bearer, req);
     const cookieToken = req.cookies?.[ACCESS_COOKIE] as string | undefined;
     const accessToken = bearer ?? cookieToken;
     if (!accessToken) return null;
@@ -200,6 +212,61 @@ export class AuthService {
 
   async me(auth: AuthContext): Promise<MeResponse> {
     return this.buildMe(auth.userId, auth.sessionId, auth.orgId);
+  }
+
+  /**
+   * Tenant keys authenticate as their creator but carry only the scopes written
+   * on the key. The lookup runs before any organization context exists, so it
+   * goes through the SECURITY DEFINER helper in migration 0021.
+   */
+  private async resolveApiKey(token: string, req: AuthedRequest): Promise<AuthContext | null> {
+    const lookup = await this.db.withTenant(null, null, async (client) => {
+      const rows = await client.query<ApiKeyLookupRow>(
+        'SELECT key_id, org_id, key_user_id, key_scopes FROM auth_resolve_api_key($1)',
+        [sha256Hex(token)],
+      );
+      const row = rows.rows[0] ?? null;
+      // Written every time the resolver runs; the function itself keeps it to
+      // one update per minute so a busy integration is not a write per call.
+      if (row) await client.query('SELECT auth_touch_api_key($1)', [row.key_id]);
+      return row;
+    });
+    if (!lookup) return null;
+
+    const result = await this.db.identityQuery<{
+      email: string;
+      full_name: string;
+      locale: string;
+      timezone: string;
+      email_verified_at: Date | null;
+      status: string;
+    }>(
+      `SELECT email, full_name, locale, timezone, email_verified_at, status
+       FROM users WHERE id = $1`,
+      [lookup.key_user_id],
+    );
+    const user = result.rows[0];
+    if (!user || user.status !== 'active') return null;
+    const scopes = lookup.key_scopes.filter(isApiKeyScope);
+    if (scopes.length === 0) return null;
+
+    req.authMethod = 'bearer';
+    req.apiKeyId = lookup.key_id;
+
+    return {
+      sessionId: `api-key:${lookup.key_id}`,
+      userId: lookup.key_user_id,
+      email: user.email,
+      fullName: user.full_name,
+      emailVerified: user.email_verified_at !== null,
+      locale: user.locale === 'hi' ? 'hi' : 'en',
+      timezone: user.timezone,
+      orgId: lookup.org_id,
+      roleKey: null,
+      permissions: permissionsForApiScopes(scopes),
+      apiScopes: scopes,
+      apiKeyId: lookup.key_id,
+    };
   }
 
   private async createSession(
@@ -837,6 +904,10 @@ export class AuthService {
       });
     }
   }
+}
+
+function isApiKeyScope(value: string): value is ApiKeyScope {
+  return (API_KEY_SCOPES as readonly string[]).includes(value);
 }
 
 function mapOrganization(row: OrgListRow): OrganizationSummary {

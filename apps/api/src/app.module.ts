@@ -4,6 +4,7 @@
 import { MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, type ThrottlerModuleOptions } from '@nestjs/throttler';
+import { ApiKeysModule } from './api-keys/api-keys.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
@@ -19,6 +20,7 @@ import { APP_CONFIG, type AppConfig } from './config/config';
 import { AppConfigModule } from './config/config.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
 import { DbModule } from './db/db.module';
+import { DataModule } from './data/data.module';
 import { DevicesModule } from './devices/devices.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { HealthModule } from './health/health.module';
@@ -29,6 +31,7 @@ import { OrgModule } from './orgs/org.module';
 import { PipelinesModule } from './pipelines/pipelines.module';
 import { PublicModule } from './public/public.module';
 import { QueueModule } from './queue/queue.module';
+import { TasksModule } from './tasks/tasks.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
@@ -58,9 +61,12 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     DevicesModule,
     ImportsModule,
     QueueModule,
+    TasksModule,
     WebhooksModule,
     PublicModule,
     AuditModule,
+    ApiKeysModule,
+    DataModule,
   ],
   providers: [
     RequestContextMiddleware,

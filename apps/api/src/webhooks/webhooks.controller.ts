@@ -17,20 +17,42 @@ import {
   PERMISSIONS,
   type CreateWebhookInput,
   type WebhookEndpointRow,
+  type WebhookOutboxList,
+  type WebhookOutboxRow,
 } from '@vaani/shared';
 import { CurrentAuth, RequirePermissions } from '../common/decorators';
 import type { AuthedRequest } from '../common/auth.types';
 import { ZodValidationPipe } from '../common/zod.pipe';
+import { WebhookOutboxService } from './webhook-outbox.service';
 import { WebhooksService } from './webhooks.service';
 
 @Controller('webhooks')
 @RequirePermissions(PERMISSIONS.INTEGRATIONS_MANAGE)
 export class WebhooksController {
-  constructor(private readonly webhooks: WebhooksService) {}
+  constructor(
+    private readonly webhooks: WebhooksService,
+    private readonly outbox: WebhookOutboxService,
+  ) {}
 
   @Get()
   list(@CurrentAuth() auth: NonNullable<AuthedRequest['auth']>): Promise<WebhookEndpointRow[]> {
     return this.webhooks.list(auth);
+  }
+
+  /** What is still waiting to be delivered, and why a delivery has been stuck. */
+  @Get('outbox')
+  queue(@CurrentAuth() auth: NonNullable<AuthedRequest['auth']>): Promise<WebhookOutboxList> {
+    return this.outbox.list(auth);
+  }
+
+  @Post('outbox/:id/replay')
+  @HttpCode(200)
+  replay(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) outboxId: string,
+    @Req() req: AuthedRequest,
+  ): Promise<WebhookOutboxRow> {
+    return this.outbox.replay(auth, outboxId, req);
   }
 
   @Post()

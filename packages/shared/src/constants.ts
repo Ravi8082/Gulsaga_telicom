@@ -502,3 +502,93 @@ export const QA_CHECKLIST_ITEMS: readonly { key: QaChecklistKey; label: string }
 /** Language codes the analysis seam accepts today. */
 export const CALL_TRANSCRIPT_LANGUAGES = ['en-IN', 'hi-IN'] as const;
 export type CallTranscriptLanguage = (typeof CALL_TRANSCRIPT_LANGUAGES)[number];
+
+// ------------------------------------------------------------------- Phase 5A
+export const TASK_STATUSES = ['open', 'done', 'cancelled'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  open: 'Open',
+  done: 'Done',
+  cancelled: 'Cancelled',
+};
+
+export const MAX_TASK_TITLE_LENGTH = 200;
+export const MAX_TASK_NOTES_LENGTH = 2000;
+/** One page of tasks is enough for My Day and a lead panel; the list endpoint caps here. */
+export const TASK_LIST_LIMIT = 200;
+
+// ------------------------------------------------------------------- Phase 5B
+/** Every tenant key starts with this so the API can tell it apart from a session JWT. */
+export const API_KEY_TOKEN_PREFIX = 'vka_';
+
+export const API_KEY_SCOPES = [
+  'leads:read',
+  'leads:write',
+  'tasks:read',
+  'tasks:write',
+  'reports:read',
+] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
+export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, { label: string; description: string }> = {
+  'leads:read': { label: 'Read leads', description: 'List leads and read their details.' },
+  'leads:write': {
+    label: 'Write leads',
+    description: 'Create leads, update them and move them between stages.',
+  },
+  'tasks:read': { label: 'Read tasks', description: 'List tasks and reminders.' },
+  'tasks:write': {
+    label: 'Write tasks',
+    description: 'Create, complete and reassign tasks and reminders.',
+  },
+  'reports:read': {
+    label: 'Read reports',
+    description: 'Read the operations dashboard for this workspace.',
+  },
+};
+
+export const MAX_API_KEY_NAME_LENGTH = 80;
+export const API_KEY_DEFAULT_EXPIRY_DAYS = 90;
+export const API_KEY_MAX_EXPIRY_DAYS = 365;
+export const API_KEY_LIST_LIMIT = 100;
+
+// ------------------------------------------------------------------- Phase 5C
+export const ERASURE_REQUEST_STATUSES = ['pending', 'completed', 'rejected'] as const;
+export type ErasureRequestStatus = (typeof ERASURE_REQUEST_STATUSES)[number];
+
+export const ERASURE_REQUEST_STATUS_LABELS: Record<ErasureRequestStatus, string> = {
+  pending: 'Awaiting decision',
+  completed: 'Erased',
+  rejected: 'Rejected',
+};
+
+export const MAX_ERASURE_REASON_LENGTH = 1000;
+export const ERASURE_REQUEST_LIST_LIMIT = 200;
+
+/** Bumped when the export bundle's shape changes so consumers can branch safely. */
+export const DATA_EXPORT_VERSION = 1;
+/** Per-table ceiling; the bundle names any table that was cut in `meta.truncated`. */
+export const DATA_EXPORT_ROW_LIMIT = 20000;
+
+// ------------------------------------------------------------------- Phase 5D
+export const WEBHOOK_OUTBOX_STATUSES = [
+  'pending',
+  'delivering',
+  'retrying',
+  'delivered',
+  'dead',
+] as const;
+export type WebhookOutboxStatus = (typeof WEBHOOK_OUTBOX_STATUSES)[number];
+
+export const WEBHOOK_OUTBOX_STATUS_LABELS: Record<WebhookOutboxStatus, string> = {
+  pending: 'Waiting to be sent',
+  delivering: 'Being sent',
+  retrying: 'Waiting for the next attempt',
+  delivered: 'Delivered',
+  dead: 'Given up on',
+};
+
+/** The receiver's own failure text, kept short so a page of it stays readable. */
+export const MAX_WEBHOOK_ERROR_LENGTH = 300;
+export const WEBHOOK_OUTBOX_LIST_LIMIT = 100;

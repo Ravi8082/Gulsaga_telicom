@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
+import type { ApiKeyScope } from './constants';
+
 export const PERMISSIONS = {
   ORG_VIEW: 'org.view',
   ORG_MANAGE: 'org.manage',
@@ -71,6 +73,27 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
 export const ALL_PERMISSIONS: readonly Permission[] = Object.freeze(
   Object.values(PERMISSIONS) as Permission[],
 );
+
+/**
+ * An API key never gets a person's full permission set. Each scope maps to the
+ * narrowest permissions the underlying service needs, and the route-level scope
+ * check decides which endpoints the key may call at all.
+ */
+export const API_SCOPE_PERMISSIONS: Record<ApiKeyScope, readonly Permission[]> = {
+  'leads:read': [PERMISSIONS.LEADS_VIEW_ALL],
+  'leads:write': [PERMISSIONS.LEADS_VIEW_ALL],
+  'tasks:read': [PERMISSIONS.LEADS_VIEW_ALL],
+  'tasks:write': [PERMISSIONS.LEADS_VIEW_ALL],
+  'reports:read': [PERMISSIONS.REPORTS_VIEW, PERMISSIONS.CALLS_VIEW_ALL],
+};
+
+export function permissionsForApiScopes(scopes: readonly ApiKeyScope[]): Permission[] {
+  const granted = new Set<Permission>();
+  for (const scope of scopes) {
+    for (const permission of API_SCOPE_PERMISSIONS[scope]) granted.add(permission);
+  }
+  return [...granted];
+}
 
 export const SYSTEM_ROLES = [
   'owner',

@@ -22,6 +22,8 @@ export type ErrorCode =
   | 'NO_MATCHING_LEADS'
   | 'PROVIDER_NOT_CONFIGURED'
   | 'RECORDING_REQUIRED'
+  | 'ERASURE_PENDING'
+  | 'ALREADY_DECIDED'
   | 'INTERNAL';
 
 export class AppError extends Error {

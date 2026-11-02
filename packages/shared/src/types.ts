@@ -3,12 +3,14 @@
 
 import type {
   ActivityKind,
+  ApiKeyScope,
   CallDirection,
   CallRecordingStatus,
   CallSentiment,
   CallSource,
   CampaignAssignmentMode,
   CampaignStatus,
+  ErasureRequestStatus,
   FollowUpChannel,
   LeadOutcome,
   LeadPriority,
@@ -17,6 +19,8 @@ import type {
   Locale,
   QaChecklistKey,
   StageCategory,
+  TaskStatus,
+  WebhookOutboxStatus,
 } from './constants';
 import type { Permission, SystemRole } from './permissions';
 import type { WebhookEventType } from './schemas';
@@ -225,6 +229,23 @@ export interface LeadDetail extends LeadRow {
   activities: LeadActivityRow[];
 }
 
+export interface TaskRow {
+  id: string;
+  leadId: string | null;
+  leadName: string | null;
+  title: string;
+  notes: string | null;
+  dueAt: string;
+  priority: LeadPriority;
+  status: TaskStatus;
+  assignedUserId: string;
+  assignedUserName: string | null;
+  createdByName: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LeadBoardColumn {
   stage: PipelineStageRow;
   total: number;
@@ -362,11 +383,25 @@ export interface MyDayQueueItem {
   lastOutcome: LeadOutcome | null;
 }
 
+export interface MyDayTaskItem {
+  id: string;
+  leadId: string | null;
+  leadName: string | null;
+  title: string;
+  dueAt: string;
+  priority: LeadPriority;
+  bucket: 'overdue' | 'due_today' | 'upcoming';
+  daysOverdue: number;
+}
+
 export interface MyDayDashboard {
   date: string;
   timezone: string;
   queue: MyDayQueueItem[];
   followUps: { dueToday: number; overdue: number; upcoming: number };
+  /** Open tasks assigned to this agent; only the first 50 come back. */
+  tasks: MyDayTaskItem[];
+  taskCounts: { dueToday: number; overdue: number; upcoming: number };
   today: CallTotals;
   /** Latest device sync for this agent, or null if they have never synced. */
   lastCallSyncAt: string | null;
@@ -568,4 +603,111 @@ export interface CallIntelligence {
     /** True for the clearly-labelled demo provider, which never touches audio. */
     demo: boolean;
   };
+}
+
+// ------------------------------------------------------------------- Phase 5B
+export interface ApiKeyRow {
+  id: string;
+  name: string;
+  /** `vka_` plus the first characters of the secret — enough to tell two keys apart. */
+  prefix: string;
+  scopes: ApiKeyScope[];
+  createdByName: string | null;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreatedApiKey {
+  key: ApiKeyRow;
+  /** Shown once at creation and never returned by any read endpoint. */
+  token: string;
+}
+
+// ------------------------------------------------------------------- Phase 5C
+export interface ErasureRequestRow {
+  id: string;
+  leadId: string;
+  /** Cleared once the lead is erased; the request keeps the id, not the person. */
+  leadName: string | null;
+  reason: string;
+  status: ErasureRequestStatus;
+  requestedByName: string | null;
+  decidedByName: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface ErasureRemovalCounts {
+  activities: number;
+  calls: number;
+  recordings: number;
+  followUps: number;
+  tasks: number;
+  campaignLinks: number;
+}
+
+export interface ErasureResult {
+  request: ErasureRequestRow;
+  removed: ErasureRemovalCounts;
+}
+
+export interface DataExportMeta {
+  version: number;
+  generatedAt: string;
+  organizationId: string;
+  /** Tables that hit the per-table ceiling and were cut. */
+  truncated: string[];
+}
+
+export interface OrganizationDataExport {
+  meta: DataExportMeta;
+  organization: Record<string, unknown> | null;
+  teams: Record<string, unknown>[];
+  members: Record<string, unknown>[];
+  pipelines: Record<string, unknown>[];
+  stages: Record<string, unknown>[];
+  leads: Record<string, unknown>[];
+  activities: Record<string, unknown>[];
+  imports: Record<string, unknown>[];
+  tasks: Record<string, unknown>[];
+  calls: Record<string, unknown>[];
+  recordings: Record<string, unknown>[];
+  transcripts: Record<string, unknown>[];
+  insights: Record<string, unknown>[];
+  qaReviews: Record<string, unknown>[];
+  followUps: Record<string, unknown>[];
+  campaigns: Record<string, unknown>[];
+  campaignLeads: Record<string, unknown>[];
+  auditLogs: Record<string, unknown>[];
+  retention: Record<string, unknown> | null;
+  apiKeys: Record<string, unknown>[];
+  webhooks: Record<string, unknown>[];
+  webhookDeliveries: Record<string, unknown>[];
+  erasureRequests: Record<string, unknown>[];
+}
+
+// ------------------------------------------------------------------- Phase 5D
+/** One outbound event still in flight. Delivered events are not listed: they are
+ *  logged in `webhook_deliveries` and removed from the queue. */
+export interface WebhookOutboxRow {
+  id: string;
+  endpointId: string;
+  url: string;
+  eventType: string;
+  leadId: string | null;
+  status: WebhookOutboxStatus;
+  attempts: number;
+  lastError: string | null;
+  nextAttemptAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookOutboxList {
+  counts: Partial<Record<WebhookOutboxStatus, number>>;
+  items: WebhookOutboxRow[];
 }

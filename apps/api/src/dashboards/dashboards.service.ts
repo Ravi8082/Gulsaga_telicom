@@ -11,6 +11,7 @@ import {
   type LeadSourceKey,
   type MyDayDashboard,
   type MyDayQueueItem,
+  type MyDayTaskItem,
   type OperationsDashboard,
   type OperationsDailyPoint,
   type OperationsFunnelRow,
@@ -44,6 +45,16 @@ interface QueueRow {
   next_follow_up_at: Date;
   local_date: string;
   last_outcome: LeadOutcome | null;
+}
+
+interface TaskRow {
+  id: string;
+  lead_id: string | null;
+  lead_name: string | null;
+  title: string;
+  due_at: Date;
+  priority: LeadPriority;
+  local_date: string;
 }
 
 interface MemberRow {
@@ -152,6 +163,34 @@ export class DashboardsService {
         [orgId, auth.userId],
       );
 
+      const taskRows = await client.query<TaskRow>(
+        `SELECT t.id, t.lead_id, l.name AS lead_name, t.title, t.due_at, t.priority,
+                to_char(t.due_at AT TIME ZONE $3, 'YYYY-MM-DD') AS local_date
+         FROM tasks t
+         LEFT JOIN leads l ON l.organization_id = t.organization_id AND l.id = t.lead_id
+         WHERE t.organization_id = $1 AND t.assigned_user_id = $2 AND t.status = 'open'
+         ORDER BY t.due_at ASC
+         LIMIT ${QUEUE_LIMIT}`,
+        [orgId, auth.userId, timezone],
+      );
+
+      const taskCounts = await client.query<{
+        due_today: number;
+        overdue: number;
+        upcoming: number;
+      }>(
+        `SELECT
+           (count(*) FILTER (WHERE local_date = $3::date))::int AS due_today,
+           (count(*) FILTER (WHERE local_date < $3::date))::int AS overdue,
+           (count(*) FILTER (WHERE local_date > $3::date))::int AS upcoming
+         FROM (
+           SELECT (t.due_at AT TIME ZONE $2)::date AS local_date
+           FROM tasks t
+           WHERE t.organization_id = $1 AND t.assigned_user_id = $4 AND t.status = 'open'
+         ) due`,
+        [orgId, timezone, today, auth.userId],
+      );
+
       const queue: MyDayQueueItem[] = queueRows.rows.map((row) => {
         const bucket: MyDayQueueItem['bucket'] =
           row.local_date < today ? 'overdue' : row.local_date === today ? 'due_today' : 'upcoming';
@@ -168,7 +207,23 @@ export class DashboardsService {
         };
       });
 
+      const tasks: MyDayTaskItem[] = taskRows.rows.map((row) => {
+        const bucket: MyDayTaskItem['bucket'] =
+          row.local_date < today ? 'overdue' : row.local_date === today ? 'due_today' : 'upcoming';
+        return {
+          id: row.id,
+          leadId: row.lead_id,
+          leadName: row.lead_name,
+          title: row.title,
+          dueAt: row.due_at.toISOString(),
+          priority: row.priority,
+          bucket,
+          daysOverdue: bucket === 'overdue' ? dateDiffDays(today, row.local_date) : 0,
+        };
+      });
+
       const counted = counts.rows[0] ?? { due_today: 0, overdue: 0, upcoming: 0 };
+      const countedTasks = taskCounts.rows[0] ?? { due_today: 0, overdue: 0, upcoming: 0 };
       const callTotals = totals.rows[0] ?? { calls: 0, connected: 0, talk: 0 };
 
       return {
@@ -179,6 +234,12 @@ export class DashboardsService {
           dueToday: counted.due_today,
           overdue: counted.overdue,
           upcoming: counted.upcoming,
+        },
+        tasks,
+        taskCounts: {
+          dueToday: countedTasks.due_today,
+          overdue: countedTasks.overdue,
+          upcoming: countedTasks.upcoming,
         },
         today: {
           calls: callTotals.calls,

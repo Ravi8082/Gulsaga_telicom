@@ -7,7 +7,6 @@ import type { WebhookEndpointRow, WebhookEventType } from '@vaani/shared';
 import { AppError } from '../common/app-error';
 import type { AuthContext } from '../common/auth.types';
 import { auditRequestMeta } from '../common/request-meta';
-import { JsonLogger } from '../common/logger.service';
 import { AuditService } from '../audit/audit.service';
 import { DbService } from '../db/db.service';
 import { requireOrg } from '../leads/lead-access';
@@ -74,7 +73,6 @@ export class WebhooksService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
-    private readonly logger: JsonLogger,
   ) {}
 
   async list(auth: AuthContext): Promise<WebhookEndpointRow[]> {
@@ -152,106 +150,6 @@ export class WebhooksService {
         ...auditRequestMeta(req),
       });
     });
-  }
-
-  /**
-   * Best-effort fan-out. Called after the tenant transaction commits; a failing
-   * receiver never rolls back the lead change that triggered it.
-   */
-  async dispatch(
-    orgId: string,
-    userId: string,
-    eventType: WebhookEventType,
-    payload: Record<string, unknown>,
-  ): Promise<void> {
-    let endpoints: Array<{ id: string; url: string; secret: string }> = [];
-    try {
-      endpoints = await this.db.withTenant(orgId, userId, async (client) => {
-        const result = await client.query<{ id: string; url: string; secret: string }>(
-          `SELECT id, url, secret FROM webhook_endpoints
-           WHERE organization_id = $1 AND is_active = true AND $2 = ANY (event_types)`,
-          [orgId, eventType],
-        );
-        return result.rows;
-      });
-    } catch (error) {
-      this.logger.warn({
-        event: 'webhook.endpoints_unavailable',
-        message: error instanceof Error ? error.message : 'unknown',
-      });
-      return;
-    }
-
-    await Promise.all(
-      endpoints.map((endpoint) =>
-        this.deliver(orgId, userId, endpoint, eventType, payload).catch(() => undefined),
-      ),
-    );
-  }
-
-  private async deliver(
-    orgId: string,
-    userId: string,
-    endpoint: { id: string; url: string; secret: string },
-    eventType: WebhookEventType,
-    payload: Record<string, unknown>,
-  ): Promise<void> {
-    const body = JSON.stringify(payload);
-    const started = Date.now();
-    let statusCode: number | null = null;
-    let error: string | null = null;
-
-    try {
-      const response = await fetch(endpoint.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'user-agent': 'VaaniCRM-Webhooks/1.0',
-          'x-vaani-event': eventType,
-          'x-vaani-signature': `sha256=${signPayload(endpoint.secret, body)}`,
-        },
-        body,
-        redirect: 'error',
-        signal: AbortSignal.timeout(5_000),
-      });
-      statusCode = response.status;
-      if (!response.ok) error = `HTTP ${response.status}`;
-    } catch (caught) {
-      // Only the error class: a fetch failure message can contain the URL.
-      error = caught instanceof Error ? caught.name : 'Request failed';
-    }
-
-    const durationMs = Date.now() - started;
-    try {
-      await this.db.withTenant(orgId, userId, async (client) => {
-        await client.query(
-          `INSERT INTO webhook_deliveries
-             (organization_id, endpoint_id, event_type, payload, status_code, error, duration_ms)
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)`,
-          [orgId, endpoint.id, eventType, body, statusCode, error, durationMs],
-        );
-        if (error) {
-          await client.query(
-            `UPDATE webhook_endpoints
-             SET last_failure_at = now(), failure_count = failure_count + 1
-             WHERE id = $1 AND organization_id = $2`,
-            [endpoint.id, orgId],
-          );
-        } else {
-          await client.query(
-            `UPDATE webhook_endpoints
-             SET last_success_at = now(), failure_count = 0
-             WHERE id = $1 AND organization_id = $2`,
-            [endpoint.id, orgId],
-          );
-        }
-      });
-    } catch (caught) {
-      this.logger.warn({
-        event: 'webhook.delivery_not_recorded',
-        message: caught instanceof Error ? caught.message : 'unknown',
-      });
-    }
   }
 }
 

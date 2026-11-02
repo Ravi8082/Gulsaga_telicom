@@ -10,7 +10,12 @@ import {
   type OperationsQuery,
   type TeamDashboard,
 } from '@vaani/shared';
-import { CurrentAuth, RequireAnyPermissions, RequirePermissions } from '../common/decorators';
+import {
+  CurrentAuth,
+  RequireAnyPermissions,
+  RequireApiScopes,
+  RequirePermissions,
+} from '../common/decorators';
 import type { AuthContext } from '../common/auth.types';
 import { ZodValidationPipe } from '../common/zod.pipe';
 import { DashboardsService } from './dashboards.service';
@@ -33,6 +38,7 @@ export class DashboardsController {
 
   @Get('operations')
   @RequirePermissions(PERMISSIONS.REPORTS_VIEW, PERMISSIONS.CALLS_VIEW_ALL)
+  @RequireApiScopes('reports:read')
   operations(
     @CurrentAuth() auth: AuthContext,
     @Query(new ZodValidationPipe(operationsQuerySchema)) query: OperationsQuery,

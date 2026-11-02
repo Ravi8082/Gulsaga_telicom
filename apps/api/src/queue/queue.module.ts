@@ -3,11 +3,13 @@
 
 import { Module } from '@nestjs/common';
 import { StorageModule } from '../storage/storage.module';
+import { WebhooksModule } from '../webhooks/webhooks.module';
 import { RetentionQueue } from './retention.queue';
+import { WebhookQueue } from './webhook.queue';
 
 @Module({
-  imports: [StorageModule],
-  providers: [RetentionQueue],
-  exports: [RetentionQueue],
+  imports: [StorageModule, WebhooksModule],
+  providers: [RetentionQueue, WebhookQueue],
+  exports: [RetentionQueue, WebhookQueue],
 })
 export class QueueModule {}

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ravi Pal (https://github.com/Ravi8082), India. All rights reserved.
 // SPDX-License-Identifier: UNLICENSED
 
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import {
@@ -34,7 +35,7 @@ import { auditRequestMeta } from '../common/request-meta';
 import { AuditService } from '../audit/audit.service';
 import { DbService } from '../db/db.service';
 import { PushService } from '../devices/push.service';
-import { WebhooksService } from '../webhooks/webhooks.service';
+import { WebhookOutboxService } from '../webhooks/webhook-outbox.service';
 import {
   canAssignLeads,
   leadScopeFilter,
@@ -275,7 +276,7 @@ export class LeadsService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
-    private readonly webhooks: WebhooksService,
+    private readonly webhooks: WebhookOutboxService,
     private readonly push: PushService,
   ) {}
 
@@ -653,10 +654,11 @@ export class LeadsService {
         ...auditRequestMeta(req),
       });
 
-      return this.readDetail(client, orgId, created.id, null);
+      const snapshot = await this.readDetail(client, orgId, created.id, null);
+      await this.queueEvent(client, orgId, 'lead.created', snapshot);
+      return snapshot;
     });
 
-    void this.dispatch(orgId, auth.userId, 'lead.created', detail);
     return detail;
   }
 
@@ -852,19 +854,17 @@ export class LeadsService {
         );
       }
 
+      const snapshot = await this.readDetail(client, orgId, leadId, null);
+      if (stageChanged) await this.queueEvent(client, orgId, 'lead.stage_changed', snapshot);
+      if (assignmentChanged) await this.queueEvent(client, orgId, 'lead.assigned', snapshot);
+
       return {
-        detail: await this.readDetail(client, orgId, leadId, null),
+        detail: snapshot,
         stageChanged,
         assignmentChanged,
       } satisfies MutationResult;
     });
 
-    if (result.stageChanged) {
-      void this.dispatch(orgId, auth.userId, 'lead.stage_changed', result.detail);
-    }
-    if (result.assignmentChanged) {
-      void this.dispatch(orgId, auth.userId, 'lead.assigned', result.detail);
-    }
     return result.detail;
   }
 
@@ -906,10 +906,11 @@ export class LeadsService {
         `Stage changed to ${stage.name}`,
         req,
       );
-      return this.readDetail(client, orgId, leadId, null);
+      const snapshot = await this.readDetail(client, orgId, leadId, null);
+      await this.queueEvent(client, orgId, 'lead.stage_changed', snapshot);
+      return snapshot;
     });
 
-    void this.dispatch(orgId, auth.userId, 'lead.stage_changed', detail);
     return detail;
   }
 
@@ -963,10 +964,11 @@ export class LeadsService {
         owner ? 'Lead assigned to a teammate' : 'Lead unassigned',
         req,
       );
-      return this.readDetail(client, orgId, leadId, null);
+      const snapshot = await this.readDetail(client, orgId, leadId, null);
+      await this.queueEvent(client, orgId, 'lead.assigned', snapshot);
+      return snapshot;
     });
 
-    void this.dispatch(orgId, auth.userId, 'lead.assigned', detail);
     // Lock-screen notifications never carry a name or number; the app loads the
     // lead after the agent opens it.
     if (assignedTo && assignedTo !== auth.userId) {
@@ -1185,33 +1187,44 @@ export class LeadsService {
     });
   }
 
-  private dispatch(
+  /**
+   * Queues the outbound event on the caller's own transaction, so a committed lead
+   * change always has a queued notification and a rolled back one queues nothing.
+   */
+  private queueEvent(
+    client: PoolClient,
     orgId: string,
-    userId: string,
     eventType: WebhookEventType,
     lead: LeadRow,
-  ): Promise<void> {
-    return this.webhooks.dispatch(orgId, userId, eventType, {
-      event: eventType,
-      occurredAt: new Date().toISOString(),
-      data: {
-        lead: {
-          id: lead.id,
-          name: lead.name,
-          phoneE164: lead.phoneE164,
-          email: lead.email,
-          company: lead.company,
-          city: lead.city,
-          source: lead.source,
-          stageId: lead.stageId,
-          stageName: lead.stageName,
-          status: lead.status,
-          priority: lead.priority,
-          ownerUserId: lead.ownerUserId,
-          teamId: lead.teamId,
-          valuePaise: lead.valuePaise,
+  ): Promise<number> {
+    return this.webhooks.enqueue(
+      client,
+      orgId,
+      eventType,
+      {
+        id: randomUUID(),
+        event: eventType,
+        occurredAt: new Date().toISOString(),
+        data: {
+          lead: {
+            id: lead.id,
+            name: lead.name,
+            phoneE164: lead.phoneE164,
+            email: lead.email,
+            company: lead.company,
+            city: lead.city,
+            source: lead.source,
+            stageId: lead.stageId,
+            stageName: lead.stageName,
+            status: lead.status,
+            priority: lead.priority,
+            ownerUserId: lead.ownerUserId,
+            teamId: lead.teamId,
+            valuePaise: lead.valuePaise,
+          },
         },
       },
-    });
+      lead.id,
+    );
   }
 }

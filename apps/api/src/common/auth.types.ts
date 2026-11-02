@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: UNLICENSED
 
 import type { Request } from 'express';
-import type { Locale } from '@vaani/shared';
+import type { ApiKeyScope, Locale } from '@vaani/shared';
 import type { Permission } from '@vaani/shared';
 
 export interface AuthContext {
@@ -16,12 +16,17 @@ export interface AuthContext {
   orgId: string | null;
   roleKey: string | null;
   permissions: Permission[];
+  /** Present only for tenant API keys. Routes must explicitly opt in to them. */
+  apiScopes?: readonly ApiKeyScope[];
+  apiKeyId?: string;
 }
 
 export interface AuthedRequest extends Request {
   auth?: AuthContext;
   /** How this request authenticated. CSRF double-submit applies to cookies only. */
   authMethod?: 'cookie' | 'bearer';
+  /** Set when the bearer token was a tenant API key rather than a session. */
+  apiKeyId?: string;
   requestId: string;
 }
 

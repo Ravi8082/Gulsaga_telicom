@@ -82,6 +82,18 @@ const RECORDING_B = 'ba000000-0000-4000-8000-00000000000b';
 const TOKEN_A = 'ab000000-0000-4000-8000-00000000000a';
 const TOKEN_B = 'bb000000-0000-4000-8000-00000000000b';
 
+// Phase 5 fixtures: tasks, API keys, the erasure queue and the webhook outbox.
+const TASK_A = 'ad000000-0000-4000-8000-00000000000a';
+const TASK_B = 'bd000000-0000-4000-8000-00000000000b';
+const KEY_A = 'ae000000-0000-4000-8000-00000000000a';
+const KEY_B = 'be000000-0000-4000-8000-00000000000b';
+const ERASE_A = 'af000000-0000-4000-8000-00000000000a';
+const ERASE_B = 'bf000000-0000-4000-8000-00000000000b';
+const OUTBOX_A = 'c1000000-0000-4000-8000-00000000000a';
+const OUTBOX_B = 'c2000000-0000-4000-8000-00000000000b';
+const KEY_A_HASH = '41'.repeat(32);
+const KEY_B_HASH = '42'.repeat(32);
+
 const LEAD_A_PHONE_E164 = '+919876543210';
 const LEAD_B_PHONE_E164 = '+919123456780';
 
@@ -121,6 +133,14 @@ async function seed(): Promise<void> {
     ORG_IDS,
   ]);
   await admin.query('DELETE FROM calls WHERE organization_id = ANY($1::uuid[])', [ORG_IDS]);
+  await admin.query('DELETE FROM webhook_outbox WHERE organization_id = ANY($1::uuid[])', [
+    ORG_IDS,
+  ]);
+  await admin.query('DELETE FROM data_erasure_requests WHERE organization_id = ANY($1::uuid[])', [
+    ORG_IDS,
+  ]);
+  await admin.query('DELETE FROM tasks WHERE organization_id = ANY($1::uuid[])', [ORG_IDS]);
+  await admin.query('DELETE FROM api_keys WHERE organization_id = ANY($1::uuid[])', [ORG_IDS]);
   await admin.query('DELETE FROM webhook_deliveries WHERE organization_id = ANY($1::uuid[])', [
     ORG_IDS,
   ]);
@@ -289,6 +309,39 @@ async function seed(): Promise<void> {
        ($2, $4, $6, 'android', 'fixture-token-bbbbbbbbbbbb-b')`,
     [TOKEN_A, TOKEN_B, ORG_A, ORG_B, U_A, U_B],
   );
+
+  await admin.query(
+    `INSERT INTO tasks
+       (id, organization_id, lead_id, title, due_at, priority, status, assigned_user_id, created_by)
+     VALUES
+       ($1, $3, $5, 'Fixture task A', now() + interval '1 day', 'normal', 'open', $7, $7),
+       ($2, $4, $6, 'Fixture task B', now() + interval '1 day', 'high',    'open', $8, $8)`,
+    [TASK_A, TASK_B, ORG_A, ORG_B, LEAD_A, LEAD_B, U_A, U_B],
+  );
+  await admin.query(
+    `INSERT INTO api_keys
+       (id, organization_id, name, key_prefix, key_hash, scopes, created_by, expires_at)
+     VALUES
+       ($1, $3, 'fixture key a', 'fixturea', $5, ARRAY['leads:read'], $7, now() + interval '30 days'),
+       ($2, $4, 'fixture key b', 'fixtureb', $6, ARRAY['tasks:read'], $8, now() + interval '30 days')`,
+    [KEY_A, KEY_B, ORG_A, ORG_B, KEY_A_HASH, KEY_B_HASH, U_A, U_B],
+  );
+  await admin.query(
+    `INSERT INTO data_erasure_requests
+       (id, organization_id, lead_id, lead_name, reason, requested_by)
+     VALUES
+       ($1, $3, $5, 'Lead A', 'Fixture erasure request A', $7),
+       ($2, $4, $6, 'Lead B', 'Fixture erasure request B', $8)`,
+    [ERASE_A, ERASE_B, ORG_A, ORG_B, LEAD_A, LEAD_B, U_A, U_B],
+  );
+  await admin.query(
+    `INSERT INTO webhook_outbox
+       (id, organization_id, endpoint_id, event_type, lead_id, payload)
+     VALUES
+       ($1, $3, $5, 'lead.created', $7, '{"event":"lead.created"}'::jsonb),
+       ($2, $4, $6, 'lead.created', $8, '{"event":"lead.created"}'::jsonb)`,
+    [OUTBOX_A, OUTBOX_B, ORG_A, ORG_B, HOOK_A, HOOK_B, LEAD_A, LEAD_B],
+  );
 }
 
 // Mirror of DbService.withTenant(): set the tenant GUCs LOCAL, run fn, always
@@ -318,6 +371,20 @@ async function countRows(client: Client, table: string): Promise<number> {
 async function idsOf(client: Client, sql: string, params: unknown[]): Promise<string[]> {
   const res = await client.query<QueryResultRow>(sql, params);
   return res.rows.map((row) => String(row.id));
+}
+
+// The roles a SECURITY DEFINER function grants EXECUTE to, read as the migration
+// owner. PUBLIC shows up as the pseudo-role name, so the assertion stays
+// independent of whatever the local superuser happens to be called.
+async function functionGrantees(name: string): Promise<string[]> {
+  const res = await admin.query<{ grantee: string }>(
+    `SELECT COALESCE(NULLIF(a.grantee, 0)::regrole::text, 'PUBLIC') AS grantee
+     FROM pg_proc p
+     CROSS JOIN LATERAL aclexplode(p.proacl) AS a
+     WHERE p.proname = $1 AND a.privilege_type = 'EXECUTE'`,
+    [name],
+  );
+  return res.rows.map((row) => row.grantee);
 }
 
 beforeAll(async () => {
@@ -685,10 +752,25 @@ describe('Phase 2 append-only grants', () => {
     expect(del).toMatchObject({ code: '42501' });
   });
 
-  it('leads rejects DELETE (archiving is a status change, not a delete)', async () => {
-    const del = await denied('DELETE FROM leads WHERE id = $1', [LEAD_A]);
-    expect(del).toMatchObject({ code: '42501' });
-    expect(/permission denied/i.test((del as Error).message)).toBe(true);
+  // Phase 5C changed this one: `GRANT DELETE ON leads` exists so an approved erasure can
+  // hard-delete a lead. The grant is deliberate, so the guarantee moved to RLS — the delete
+  // must still be invisible across tenants, and it must take the children with it.
+  it('leads DELETE is confined by RLS and cascades to the activity timeline', async () => {
+    const cross = await withTenant(ORG_B, U_B, async (c) => {
+      const r = await c.query('DELETE FROM leads WHERE id = $1', [LEAD_A]);
+      return r.rowCount ?? -1;
+    });
+    expect(cross).toBe(0);
+
+    const own = await withTenant(ORG_A, U_A, async (c) => {
+      const r = await c.query('DELETE FROM leads WHERE id = $1', [LEAD_A]);
+      const left = await c.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM lead_activities WHERE lead_id = $1',
+        [LEAD_A],
+      );
+      return { deleted: r.rowCount ?? -1, activities: left.rows[0]?.n ?? -1 };
+    });
+    expect(own).toEqual({ deleted: 1, activities: 0 });
   });
 
   it('webhook_deliveries rejects UPDATE and DELETE', async () => {
@@ -841,5 +923,354 @@ describe('Phase 3 call integrity', () => {
         .catch((e: unknown) => e),
     );
     expect(del).toMatchObject({ code: '42501' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5 tables (0020-0023): tasks, tenant API keys, the erasure queue and the
+// webhook outbox.
+// ---------------------------------------------------------------------------
+describe('Phase 5 tables fail closed with no org context', () => {
+  it('returns zero rows when context is unset', async () => {
+    await withTenant(null, null, async (c) => {
+      expect(await countRows(c, 'tasks')).toBe(0);
+      expect(await countRows(c, 'api_keys')).toBe(0);
+      expect(await countRows(c, 'data_erasure_requests')).toBe(0);
+      expect(await countRows(c, 'webhook_outbox')).toBe(0);
+    });
+  });
+
+  it('INSERT into tasks is denied without context', async () => {
+    const err = await withTenant(null, null, async (c) =>
+      c
+        .query(
+          `INSERT INTO tasks (organization_id, lead_id, title, due_at, assigned_user_id, created_by)
+           VALUES ($1, $2, 'No context', now(), $3, $3)`,
+          [ORG_A, LEAD_A, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '42501' });
+  });
+});
+
+describe('Phase 5 tenant isolation', () => {
+  it('org B session sees only its own task, key, erasure request and queued event', async () => {
+    await withTenant(ORG_B, U_B, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM tasks', [])).toEqual([TASK_B]);
+      expect(await idsOf(c, 'SELECT id FROM api_keys', [])).toEqual([KEY_B]);
+      expect(await idsOf(c, 'SELECT id FROM data_erasure_requests', [])).toEqual([ERASE_B]);
+      expect(await idsOf(c, 'SELECT id FROM webhook_outbox', [])).toEqual([OUTBOX_B]);
+    });
+  });
+
+  it('cross-tenant UPDATE and DELETE affect zero rows while a same-org UPDATE works', async () => {
+    const result = await withTenant(ORG_A, U_A, async (c) => {
+      const crossTask = await c.query('UPDATE tasks SET title = $1 WHERE id = $2', [
+        'pwned',
+        TASK_B,
+      ]);
+      const crossKey = await c.query('UPDATE api_keys SET name = $1 WHERE id = $2', [
+        'pwned',
+        KEY_B,
+      ]);
+      const crossErase = await c.query(
+        'UPDATE data_erasure_requests SET status = $1 WHERE id = $2',
+        ['completed', ERASE_B],
+      );
+      const crossOutbox = await c.query('DELETE FROM webhook_outbox WHERE id = $1', [OUTBOX_B]);
+      const ownTask = await c.query('UPDATE tasks SET title = $1 WHERE id = $2', [
+        'Fixture task A edited',
+        TASK_A,
+      ]);
+      return {
+        crossTask: crossTask.rowCount ?? -1,
+        crossKey: crossKey.rowCount ?? -1,
+        crossErase: crossErase.rowCount ?? -1,
+        crossOutbox: crossOutbox.rowCount ?? -1,
+        ownTask: ownTask.rowCount ?? -1,
+      };
+    });
+    expect(result).toEqual({
+      crossTask: 0,
+      crossKey: 0,
+      crossErase: 0,
+      crossOutbox: 0,
+      ownTask: 1,
+    });
+  });
+
+  it('a task cannot point at another organization’s lead', async () => {
+    const err = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query(
+          `INSERT INTO tasks (organization_id, lead_id, title, due_at, assigned_user_id, created_by)
+           VALUES ($1, $2, 'Cross tenant task', now(), $3, $3)`,
+          [ORG_A, LEAD_B, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '23503' });
+  });
+});
+
+describe('Phase 5 grants', () => {
+  async function denied(sql: string, params: unknown[]): Promise<unknown> {
+    return withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query(sql, params)
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+  }
+
+  it('tasks, api_keys and erasure requests reject DELETE by grant', async () => {
+    // Cancelling a task is a status, revoking a key is a timestamp, and a decided
+    // erasure has to stay as the evidence that it happened.
+    expect(await denied('DELETE FROM tasks WHERE id = $1', [TASK_A])).toMatchObject({
+      code: '42501',
+    });
+    expect(await denied('DELETE FROM api_keys WHERE id = $1', [KEY_A])).toMatchObject({
+      code: '42501',
+    });
+    expect(
+      await denied('DELETE FROM data_erasure_requests WHERE id = $1', [ERASE_A]),
+    ).toMatchObject({ code: '42501' });
+  });
+});
+
+describe('Phase 5 API key resolver (SECURITY DEFINER, 0021)', () => {
+  interface ResolvedKey extends QueryResultRow {
+    key_id: string;
+    org_id: string;
+    key_user_id: string;
+    key_scopes: string[];
+  }
+
+  async function resolve(hash: string): Promise<ResolvedKey[]> {
+    return withTenant(ORG_A, U_A, async (c) => {
+      const rows = await c.query<ResolvedKey>('SELECT * FROM auth_resolve_api_key($1)', [hash]);
+      return rows.rows;
+    });
+  }
+
+  it('resolves a live key to its organization, creator and scopes', async () => {
+    const rows = await resolve(KEY_A_HASH);
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row?.key_id).toBe(KEY_A);
+    expect(row?.org_id).toBe(ORG_A);
+    expect(row?.key_user_id).toBe(U_A);
+    expect(row?.key_scopes).toEqual(['leads:read']);
+  });
+
+  it('addresses a key by its hash, not by the caller’s organization context', async () => {
+    // The lookup runs before the request has an org, so the key itself decides
+    // which workspace a token belongs to. The API must trust the returned org_id.
+    expect(await resolve('00'.repeat(32))).toEqual([]);
+
+    const rows = await resolve(KEY_B_HASH);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.key_id).toBe(KEY_B);
+    expect(rows[0]?.org_id).toBe(ORG_B);
+  });
+
+  it('stops the moment the key is revoked or expired', async () => {
+    const revoked = await withTenant(ORG_A, U_A, async (c) => {
+      await c.query('UPDATE api_keys SET revoked_at = now() WHERE id = $1', [KEY_A]);
+      const rows = await c.query<ResolvedKey>('SELECT * FROM auth_resolve_api_key($1)', [
+        KEY_A_HASH,
+      ]);
+      return rows.rowCount ?? -1;
+    });
+    expect(revoked).toBe(0);
+
+    const expired = await withTenant(ORG_A, U_A, async (c) => {
+      await c.query("UPDATE api_keys SET expires_at = now() - interval '1 day' WHERE id = $1", [
+        KEY_A,
+      ]);
+      const rows = await c.query<ResolvedKey>('SELECT * FROM auth_resolve_api_key($1)', [
+        KEY_A_HASH,
+      ]);
+      return rows.rowCount ?? -1;
+    });
+    expect(expired).toBe(0);
+  });
+
+  it('stops with the creator’s membership, not just with the key', async () => {
+    const rows = await withTenant(ORG_A, U_A, async (c) => {
+      await c.query('UPDATE organization_members SET status = $1 WHERE id = $2', ['suspended', M1]);
+      return (await c.query<ResolvedKey>('SELECT * FROM auth_resolve_api_key($1)', [KEY_A_HASH]))
+        .rowCount;
+    });
+    expect(rows).toBe(0);
+  });
+
+  it('records last use, but does not rewrite it on every call', async () => {
+    const outcome = await withTenant(ORG_A, U_A, async (c) => {
+      const before = await c.query<{ last_used_at: Date | null }>(
+        'SELECT last_used_at FROM api_keys WHERE id = $1',
+        [KEY_A],
+      );
+      await c.query('SELECT auth_touch_api_key($1)', [KEY_A]);
+      const first = await c.query<{ last_used_at: Date | null }>(
+        'SELECT last_used_at FROM api_keys WHERE id = $1',
+        [KEY_A],
+      );
+      await c.query('SELECT auth_touch_api_key($1)', [KEY_A]);
+      const second = await c.query<{ last_used_at: Date | null }>(
+        'SELECT last_used_at FROM api_keys WHERE id = $1',
+        [KEY_A],
+      );
+      return {
+        before: before.rows[0]?.last_used_at ?? null,
+        first: first.rows[0]?.last_used_at ?? null,
+        second: second.rows[0]?.last_used_at ?? null,
+      };
+    });
+    expect(outcome.before).toBeNull();
+    expect(outcome.first).toBeInstanceOf(Date);
+    expect(outcome.second).toEqual(outcome.first);
+  });
+
+  it('is not callable by the identity role', async () => {
+    // vaani_auth can read the pool it owns; it must not be able to resolve a
+    // tenant's API key into an organization and scope list.
+    const err = await identity
+      .query('SELECT * FROM auth_resolve_api_key($1)', [KEY_A_HASH])
+      .then(() => null)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: '42501' });
+
+    const grantees = await functionGrantees('auth_resolve_api_key');
+    expect(grantees).toContain('vaani_app');
+    expect(grantees).not.toContain('PUBLIC');
+  });
+});
+
+describe('Phase 5 webhook outbox claim (SECURITY DEFINER, 0023)', () => {
+  interface ClaimedRow extends QueryResultRow {
+    id: string;
+    organization_id: string;
+    url: string;
+    event_type: string;
+    attempt: number;
+  }
+
+  async function claim(batch: number, lease: number): Promise<ClaimedRow[]> {
+    return withTenant(null, null, async (c) => {
+      const rows = await c.query<ClaimedRow>('SELECT * FROM webhook_outbox_claim($1, $2)', [
+        batch,
+        lease,
+      ]);
+      return rows.rows;
+    });
+  }
+
+  it('leases every due row across tenants exactly once and counts the attempt', async () => {
+    const claimed = await claim(10, 120);
+    expect(claimed.map((row) => row.id).sort()).toEqual([OUTBOX_A, OUTBOX_B].sort());
+    expect(claimed.every((row) => row.attempt === 1)).toBe(true);
+
+    // The same drain cannot take the row twice while its lease is held.
+    const again = await withTenant(null, null, async (c) => {
+      const first = await c.query<ClaimedRow>(
+        'SELECT * FROM webhook_outbox_claim($1, $2)',
+        [10, 120],
+      );
+      const second = await c.query<ClaimedRow>(
+        'SELECT * FROM webhook_outbox_claim($1, $2)',
+        [10, 120],
+      );
+      return { first: first.rowCount ?? -1, second: second.rowCount ?? -1 };
+    });
+    expect(again).toEqual({ first: 2, second: 0 });
+  });
+
+  it('marks what it hands out as delivering with a lease', async () => {
+    // Read the claimed row back through the tenant policy, not as the definer.
+    const row = await withTenant(ORG_A, U_A, async (c) => {
+      await c.query('SELECT * FROM webhook_outbox_claim($1, $2)', [10, 120]);
+      const r = await c.query<{ status: string; attempts: number; locked_at: Date | null }>(
+        'SELECT status, attempts, locked_at FROM webhook_outbox WHERE id = $1',
+        [OUTBOX_A],
+      );
+      return r.rows[0];
+    });
+    expect(row?.status).toBe('delivering');
+    expect(row?.attempts).toBe(1);
+    expect(row?.locked_at).toBeInstanceOf(Date);
+  });
+
+  it('waits rather than burning attempts while an endpoint is switched off', async () => {
+    const claimed = await withTenant(ORG_B, U_B, async (c) => {
+      await c.query('UPDATE webhook_endpoints SET is_active = false WHERE id = $1', [HOOK_B]);
+      const rows = await c.query<ClaimedRow>(
+        'SELECT * FROM webhook_outbox_claim($1, $2)',
+        [10, 120],
+      );
+      return rows.rows.map((row) => row.id);
+    });
+    expect(claimed).not.toContain(OUTBOX_B);
+    expect(claimed).toContain(OUTBOX_A);
+
+    const untouched = await withTenant(ORG_B, U_B, async (c) => {
+      const r = await c.query<{ status: string; attempts: number }>(
+        'SELECT status, attempts FROM webhook_outbox WHERE id = $1',
+        [OUTBOX_B],
+      );
+      return r.rows[0];
+    });
+    expect(untouched).toEqual({ status: 'pending', attempts: 0 });
+  });
+
+  it('leaves a row alone until its retry time arrives', async () => {
+    const claimed = await withTenant(ORG_A, U_A, async (c) => {
+      await c.query(
+        "UPDATE webhook_outbox SET next_attempt_at = now() + interval '1 hour' WHERE id = $1",
+        [OUTBOX_A],
+      );
+      const rows = await c.query<ClaimedRow>(
+        'SELECT * FROM webhook_outbox_claim($1, $2)',
+        [10, 120],
+      );
+      return rows.rows.map((row) => row.id);
+    });
+    expect(claimed).not.toContain(OUTBOX_A);
+    expect(claimed).toContain(OUTBOX_B);
+  });
+
+  it('reclaims the lease of a drain that died mid-delivery', async () => {
+    const claimed = await withTenant(ORG_A, U_A, async (c) => {
+      await c.query(
+        `UPDATE webhook_outbox
+         SET status = 'delivering', locked_at = now() - interval '2 hours', attempts = 1
+         WHERE id = $1`,
+        [OUTBOX_A],
+      );
+      const rows = await c.query<ClaimedRow>(
+        'SELECT * FROM webhook_outbox_claim($1, $2)',
+        [10, 120],
+      );
+      return rows.rows.map((row) => ({ id: row.id, attempt: row.attempt }));
+    });
+    const stale = claimed.find((row) => row.id === OUTBOX_A);
+    expect(stale?.attempt).toBe(2);
+  });
+
+  it('is granted only to the tenant role, not to PUBLIC', async () => {
+    // This function hands out every tenant's queued payload, so its EXECUTE
+    // grant is the only thing keeping it out of the identity role's reach.
+    const err = await identity
+      .query('SELECT * FROM webhook_outbox_claim($1, $2)', [10, 120])
+      .then(() => null)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: '42501' });
+
+    const grantees = await functionGrantees('webhook_outbox_claim');
+    expect(grantees).toContain('vaani_app');
+    expect(grantees).not.toContain('PUBLIC');
   });
 });

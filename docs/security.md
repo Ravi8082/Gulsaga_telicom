@@ -72,10 +72,14 @@ Four independent layers, in this order:
 1. `AuthGuard` establishes identity from the access token + live session row (session `revoked_at` /
    `expires_at` are re-checked in Postgres, so logout really ends access). Mobile clients send the same
    access token as `Authorization: Bearer`; the CSRF guard returns early for that auth method because a
-   bearer token is not ambient browser authority.
+   bearer token is not ambient browser authority. Since Phase 5B, a `vka_` bearer token is resolved as a
+   **tenant API key** instead: identity becomes the key's creator, `orgId` becomes the key's organization and
+   the permission list is replaced by the key's scopes (§12) — and any route that has not opted in to those
+   scopes is denied.
 2. `PermissionsGuard` compares `@RequirePermissions` (all-of) or `@RequireAnyPermissions` (any-of)
    against the role's permission list resolved from the active organization. No organization →
-   `403 NO_ACTIVE_ORG`. Wrong role → `403 FORBIDDEN`.
+   `403 NO_ACTIVE_ORG`. Wrong role → `403 FORBIDDEN`. A key that lacks a route's declared scope gets
+   `403 FORBIDDEN` too.
 3. **Lead row scope** (Phase 2): `own` / `team` / `all`, resolved from the same permission list
    ([lead-access.ts](../apps/api/src/leads/lead-access.ts)) and appended as a SQL predicate to every lead
    query, including counts, board and detail. `team` includes leads owned by the caller plus leads on a team
@@ -95,16 +99,20 @@ The role matrix lives in one place
 (`permissions.test.ts`), including the invariants that `owner` holds everything, `agent` is limited to
 `org.view` + `leads.view.own` + call logging and own-call visibility, and `data.delete` is owner-only.
 
-`auth_list_user_organizations` is `SECURITY DEFINER` and therefore runs outside RLS; its membership join is
-the only filter. See [architecture.md](architecture.md#the-one-exception-to-be-aware-of).
+Seven functions run `SECURITY DEFINER` and therefore outside RLS: `auth_list_user_organizations` (0008), the
+three retention sweeps (0014, 0016, 0019), `auth_resolve_api_key` + `auth_touch_api_key` (0021) and
+`webhook_outbox_claim` (0023). Each is revoked from PUBLIC and granted only to `vaani_app`, and each carries
+its own filter — the membership join, the policy window, the revocation/expiry check, the lease. A change to
+any of them is a security change; the full table is in
+[architecture.md §3](architecture.md#the-exceptions-secu…ions).
 
 ## 4. Tenant isolation
 
 - Every tenant query runs inside `BEGIN` + `set_config(..., true)` so the context cannot outlive the
   transaction ([db.service.ts](../apps/api/src/db/db.service.ts)).
-- RLS is `ENABLE`d and `FORCE`d on all 20 tenant tables (Phase 2 adds seven sales tables, Phase 3 adds
-  `calls`, `call_recordings`, `device_push_tokens`); `FORCE` matters because it applies to the table owner
-  too.
+- RLS is `ENABLE`d and `FORCE`d on 31 tables — all 30 tenant-scoped tables (Phase 2 sales, Phase 3 calling,
+  Phase 4 follow-ups/campaigns/intelligence, Phase 5 `tasks`, `api_keys`, `data_erasure_requests` and
+  `webhook_outbox`) plus `users`; `FORCE` matters because it applies to the table owner too.
 - Fail closed: `nullif(current_setting(...), '')::uuid` yields `NULL` when unset and `= NULL` is never
   true. A missing context returns zero rows instead of every row.
 - The identity pool (`vaani_auth`) can read only `users`, `sessions`, `auth_tokens` and the
@@ -263,11 +271,17 @@ Implemented: consent-bearing contact/demo forms with source capture, per-organiz
 for `vaani_app` (`SELECT` + `INSERT`, no `UPDATE`/`DELETE` grant or policy),
 email-verified identities, and hashed-at-rest tokens.
 
-Not implemented, and therefore **not compliant** for real customer data yet: data-subject access/export,
-erasure, retention purge jobs (the policy row is stored but nothing reads it on a schedule), a grievance-
-officer contact on the legal pages beyond the placeholder text, DPIA, subprocessor list, encryption at rest
-beyond PostgreSQL defaults, and any consent-record lineage for imported leads. Phase 1 and the Phase 2 lead
-slice were built against an empty tenant; no personal data of real customers exists in this repository.
+Not implemented, and therefore **not compliant** for real customer data yet: a grievance-officer contact on
+the legal pages beyond the placeholder text, DPIA, subprocessor list, encryption at rest beyond PostgreSQL
+defaults, and any consent-record lineage for imported leads. Phase 1 and the Phase 2 lead slice were built
+against an empty tenant; no personal data of real customers exists in this repository.
+
+Data-subject access and erasure moved out of that list in Phase 5C: `GET /data/export` produces a portable
+JSON copy of the workspace (behind `data.export`, audited, no secret material in the bundle) and the erasure
+queue lets a member request and an owner approve the hard deletion of a lead with every child row. Retention
+purge jobs also moved out in Phase 4A/4B — recordings, messages and transcripts are swept against each
+organization's own policy window, by host cron or by the queued scheduler. What remains is the paperwork:
+the notice, the officer, the DPIA and the subprocessor list.
 
 Phase 2 adds a second store of personal data: a CSV preview keeps the normalized candidate rows (name,
 phone, email, company, city, notes) in `lead_imports.rows` until the batch is committed, and committed
@@ -308,14 +322,25 @@ webhooks: it would turn one upload into thousands of outbound requests.
 
 **Outbound webhooks.** Creating an endpoint (`integrations.manage`, i.e. owner/admin today) returns its HMAC
 secret **once**; listing never includes it. Delivery is a JSON `POST` with
-`x-vaani-event` and `x-vaani-signature: sha256=<hex>` over the exact body bytes, `redirect: 'error'`, a 5 s
-timeout, and a best-effort in-process fan-out after the tenant transaction commits — a failing receiver never
-rolls back a lead change. The URL gate accepts only `https://` public hosts and rejects credentials, IP
-literals and `.local` / `.internal` names
-([webhooks.service.ts:35-56](../apps/api/src/webhooks/webhooks.service.ts#L35-L56)). Every attempt writes a
-`webhook_deliveries` row with status, error class and duration; success resets `failure_count`, failure
-increments it and sets `last_failure_at`. The error stored is the HTTP status or the exception **class**,
-never the fetch message, because that message can contain the URL.
+`x-vaani-event`, `x-vaani-event-id`, `x-vaani-delivery-id`, `x-vaani-attempt` and
+`x-vaani-signature: sha256=<hex>` over the exact body bytes, with `redirect: 'error'` and a
+`WEBHOOK_TIMEOUT_MS` deadline (default 5 s). The URL gate accepts only `https://` public hosts and rejects
+credentials, IP literals and `.local` / `.internal` names
+([webhooks.service.ts:35-56](../apps/api/src/webhooks/webhooks.service.ts#L35-L56)).
+
+Since Phase 5D the event is written into `webhook_outbox` **inside the lead transaction**, so a rollback
+queues nothing and a restart cannot lose a committed event. A drain claims batches through the
+`SECURITY DEFINER` `webhook_outbox_claim(batch, lease)` — `FOR UPDATE … SKIP LOCKED` plus a lease timestamp,
+which is what stops two API replicas sending the same event and lets a row abandoned mid-delivery be
+reclaimed after `WEBHOOK_LEASE_SECONDS`. Failures retry with exponential backoff
+(`WEBHOOK_BACKOFF_SECONDS · 2^(attempt-1)`, capped at one hour) until `WEBHOOK_MAX_ATTEMPTS`, after which the
+row goes `dead` and an operator replays it with `POST /webhooks/outbox/:id/replay`. Every attempt still writes
+a `webhook_deliveries` row with status, error class and duration — that table is the append-only history, the
+outbox is the work queue, and a delivered row is deleted rather than marked. Success resets `failure_count`,
+failure increments it and sets `last_failure_at`. The stored error is the HTTP status or the exception
+**class**, never the fetch message, because that message can contain the URL. `GET /webhooks/outbox` and the
+replay route are session-only: a tenant API key can neither read the queue nor push events back through it,
+and the listing never returns the signing secret.
 
 Gaps in this slice:
 
@@ -324,8 +349,8 @@ Gaps in this slice:
   used with real data.
 - Webhook secrets are stored in the database in plaintext (they must be, to sign) and cannot be rotated
   through the API; deleting and recreating the endpoint is the only path.
-- No retry/backoff, no dead-letter queue, no automatic disabling after repeated failures, and no delivery
-  log API or UI.
+- Repeated failures are counted but never disable an endpoint by themselves, and a `dead` row waits for an
+  operator — there is no alert and no web UI for the queue yet.
 - Delivery payloads include lead name and phone. That is intended for the integration receiver, but it means
   the destination system inherits the same DPDP obligations.
 
@@ -383,14 +408,79 @@ Gaps in this slice:
 - A session that ends without a sign-out (expired refresh token, app data cleared, uninstall) leaves the
   token row in place until the handset is registered by the next agent on it, or FCM reports it `UNREGISTERED`
   and the send prunes it.
-- Call and recording deletion is agent-driven only; there is no admin erasure workflow. The retention sweep
-  covers the scheduled case but is per-organization policy, not a subject-access response.
+- Call and recording deletion was agent-driven only until Phase 5C: `data.delete` now gates an audited,
+  two-person erasure workflow that hard-deletes a lead with its calls, recordings, transcripts, insights,
+  QA reviews, follow-ups, tasks and campaign links, and removes the recording files after the transaction
+  commits. It is a subject-request response, not a scheduled purge — the retention sweep remains the
+  per-organization policy path.
 - Wrap-up editing is proven at the contract level, not on glass: the API tests cover `PATCH /calls/:id`
   (including blank-clears-note and omitted-leaves-value), and the app unit-tests cover the request payload
   and the list-row decode. The edit sheet itself has not been driven on a handset.
 - The consent checkbox is not a substitute for call-recording notice under DPDP/telecom rules.
 
-## 12. Known risks to carry into Phase 4
+## 12. Tasks, API keys, data protection and the outbox (Phase 5)
+
+**Tasks** are ordinary tenant rows: `tasks` is RLS-forced, the lead it points at is checked against the
+caller's own lead scope, and only a caller with `leads.assign` may hand work to somebody else
+(`assertActiveMember` additionally requires the target to be an active member of the same organization).
+There is no DELETE grant on the table, so cancelling is a status. Task create/update/delete are audited.
+
+**Tenant API keys** (`api_keys.manage`) are the one place a bearer credential acts without a person present:
+
+- The token is `vka_` + 32 random base64url bytes. Only `sha256(token)` is stored, and the plaintext is
+  returned once at creation. A database dump therefore does not hand out working credentials, and a lookup
+  by hash needs no search over tenant rows (`key_hash` is unique).
+- Keys are **default-deny**. `PermissionsGuard` rejects any key on a route that has not listed its scopes
+  with `@RequireApiScopes(...)`, so a route added later is closed to integrations until someone opts it in.
+  Today the surface is leads read/write, tasks read/write and `GET /dashboards/operations`.
+- A key acts as its creator but carries only the permissions implied by its scopes
+  (`permissionsForApiScopes`), never the creator's full matrix. Revoking or the `expires_at` deadline stops
+  resolution immediately, because `auth_resolve_api_key` filters on both. If the creator is suspended or
+  leaves the workspace, resolution returns nothing — a key cannot outlive its owner's membership.
+- `auth_resolve_api_key` is `SECURITY DEFINER` (the hash lookup happens before any tenant context exists),
+  revoked from PUBLIC and granted only to `vaani_app`. `auth_touch_api_key` writes `last_used_at` at most
+  once a minute so a busy integration is not a write per call.
+- The key is a session-equivalent bearer token: it goes through the same rate limiter, the `vka_` prefix is
+  checked before any hashing work, and no token material is ever logged. A listing shows the name, the
+  scopes and the 8-character display prefix — never a hash and never a full token.
+- Keys cannot manage keys, read the webhook queue, export data or approve erasure — those routes are either
+  permission-gated without a scope declaration or deliberately closed.
+
+**Organization export** (`data.export`) returns the workspace's own rows as JSON. It never includes password
+hashes, session or refresh tokens, API-key hashes or prefixes beyond the 8-character display prefix, webhook
+signing secrets, or recording storage keys. Each table is capped at `DATA_EXPORT_ROW_LIMIT` rows and any cut
+is named in `meta.truncated`, so a consumer can tell a partial copy from a complete one. The export is
+audited with the row count. It contains customer PII by design — treat the downloaded file as another copy of
+the database.
+
+**Erasure** is the reviewed exception to "leads are archived, never deleted":
+
+- Any member who can see the lead may file a request; only `data.delete` (owner) decides. A second pending
+  request for the same lead is refused with `409 ERASURE_PENDING`, and a decided request cannot be re-decided
+  (`409 ALREADY_DECIDED`) because the row is locked `FOR UPDATE` first.
+- Approval deletes the lead inside one tenant transaction, so the FK cascades remove activities, calls,
+  transcripts, insights, QA reviews, follow-ups, tasks and campaign links together; queued webhook events for
+  that lead are deleted in the same transaction, and the recording files are removed from the storage driver
+  only after the commit, because a file delete cannot be rolled back.
+- `data_erasure_requests` keeps the decision after the person is gone: `lead_id` has no FK, and
+  `lead_name` is nulled on completion while the reason and the approver stay. That is the evidence a
+  grievance response needs; it is also why the queue view is owner-only.
+- What is **not** erased is stated plainly: `audit_logs` entries and delivered `webhook_deliveries` payloads
+  that mention the lead remain, and any copy already handed to a webhook receiver or exported to a client is
+  outside this system's reach.
+
+Gaps in this slice:
+
+- No data-subject self-service portal: a request has to be filed by a member who can see the lead.
+- Erasure is per lead. There is no bulk purge of a workspace, and no path that erases a _user's_ own account
+  data beyond organization membership.
+- The webhook outbox has no web UI yet; reading the queue or replaying a dead event is an API/SQL operator
+  task today.
+- The claim function sees every tenant's queued payloads in one call. It is granted to `vaani_app` only and
+  returns only what the drain needs, but it is a cross-tenant surface and belongs in the same review class as
+  the retention functions (see §4 and architecture.md).
+
+## 13. Known risks still open
 
 1. The CSP ships on both origins, but `script-src` still carries `'unsafe-inline'` (see section 7). Until
    Next supports a nonce without forcing dynamic rendering, an injected inline `<script>` in the web app is
@@ -411,9 +501,13 @@ Gaps in this slice:
 8. HS256 shared-secret JWTs; revisit with RSA/ECDSA before multiple verifiers.
 9. Lead row scope is application-level. A future endpoint that queries `leads` directly must reuse
    [lead-access.ts](../apps/api/src/leads/lead-access.ts) or it will show the whole tenant to an agent.
-10. Stored CSV previews and delivery payloads hold PII with no retention purge.
-11. Webhook delivery is best-effort and single-process; a restart loses in-flight attempts. Move it to
-    BullMQ (and add retries, a dead-letter state and an egress allow-list) before relying on it.
+10. Stored CSV previews and webhook delivery payloads hold PII with no retention purge. `lead_imports.rows`
+    keeps its normalized candidate rows until the batch is committed and is never swept afterwards, and
+    `webhook_deliveries` is append-only by grant, so a delivered payload stays until an owner erases the lead
+    or the DBA intervenes.
+11. Webhook delivery is durable as of Phase 5D (outbox in Postgres, retry with backoff, dead-letter and an
+    operator replay) but it is still only as good as the network egress policy: the URL gate is lexical, so a
+    hostname that later resolves to a private address is not caught. Restrict egress before real data flows.
 12. Webhook endpoint secrets are plaintext in Postgres and cannot be rotated without deleting the endpoint.
 13. **Android is emulator-verified only.** No physical handset, SIM, dual-SIM chooser or OEM background
     policy has been exercised. WorkManager may be killed by battery optimisation on real devices.
@@ -436,3 +530,16 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
 20. **Human QA scores are not identity-proof.** `qa_reviews` records the signed-in reviewer; it cannot stop
     one reviewer from scoring their own call if the role matrix allows them to view it. Restrict `qa.review`
     to dedicated reviewers if that matters.
+21. **A tenant API key is a long-lived bearer secret.** It is stored only as a hash, but anyone holding the
+    plaintext can read or write inside that workspace until it is revoked or expires: there is no IP
+    allow-list, no per-key rate budget (it shares the owning agent's), and no way to narrow a key below its
+    declared scopes after creation. Issue short `expiresInDays`, and revoke on any suspicion — revocation is
+    immediate because every request re-resolves the key.
+22. **`GET /data/export` hands a browser a full copy of the workspace.** The bundle excludes secret material
+    but contains customer names, phones, emails, notes, call wrap-ups, transcripts and the audit log, as an
+    unencrypted `.json` download. Whoever triggers it must treat the file with the same care as a database
+    dump; the action is audited with the row count.
+23. **Erasure is not a full redaction.** Approval deletes the lead and its child rows and cancels queued
+    webhook events, but `audit_logs` entries, delivered `webhook_deliveries` payloads and any export or copy
+    already handed to a receiver remain — by design, because the record of the erasure has to survive. A
+    data-subject response therefore needs the export plus a statement of what left the system.

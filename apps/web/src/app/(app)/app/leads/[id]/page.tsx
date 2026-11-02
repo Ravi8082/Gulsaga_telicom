@@ -29,7 +29,9 @@ import {
 } from '@vaani/shared';
 import { Panel } from '@/components/app/panel';
 import { CallIntelligencePanel } from '@/components/app/call-intelligence-panel';
+import { ErasureRequestForm } from '@/components/app/erasure-request-form';
 import { FollowUpComposer } from '@/components/app/follow-up-composer';
+import { LeadTasks } from '@/components/app/lead-tasks';
 import { StatusPill, PriorityPill } from '@/components/app/lead-pills';
 import { StateDenied, StateError, StateLoading } from '@/components/app/state';
 import { ApiError } from '@/lib/api';
@@ -140,6 +142,7 @@ export default function LeadDetailPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="space-y-6">
           {isArchived ? null : <LogActivityForm lead={data} />}
+          {isArchived ? null : <LeadTasks leadId={data.id} canAssign={canAssign} />}
           <CallIntelligencePanel lead={data} />
           {isArchived ? null : <FollowUpComposer lead={data} />}
           <Timeline lead={data} />
@@ -209,6 +212,8 @@ export default function LeadDetailPage() {
               </p>
             </Panel>
           ) : null}
+
+          <ErasureRequestForm lead={data} />
         </div>
       </div>
     </div>

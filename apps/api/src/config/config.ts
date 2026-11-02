@@ -47,6 +47,13 @@ export interface AppConfig {
   fcmClientEmail: string | null;
   fcmPrivateKey: string | null;
   callAiProvider: 'none' | 'stub';
+  webhookMaxAttempts: number;
+  webhookBackoffSeconds: number;
+  webhookBatch: number;
+  webhookLeaseSeconds: number;
+  webhookTimeoutMs: number;
+  webhookPollSeconds: number;
+  webhookAutoDrain: boolean;
 }
 
 const bool = z.enum(['true', 'false']).transform((value) => value === 'true');
@@ -98,6 +105,13 @@ const schema = z.object({
   FCM_CLIENT_EMAIL: z.string().optional().default(''),
   FCM_PRIVATE_KEY: z.string().optional().default(''),
   CALL_AI_PROVIDER: z.enum(['none', 'stub']).default('none'),
+  WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(6),
+  WEBHOOK_BACKOFF_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
+  WEBHOOK_BATCH: z.coerce.number().int().min(1).max(200).default(25),
+  WEBHOOK_LEASE_SECONDS: z.coerce.number().int().min(10).max(3600).default(120),
+  WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5000),
+  WEBHOOK_POLL_SECONDS: z.coerce.number().int().min(1).max(300).default(15),
+  WEBHOOK_AUTO_DRAIN: bool.default('true'),
 });
 
 export function findRepoRoot(start: string): string {
@@ -233,6 +247,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     fcmClientEmail: fcmConfigured ? value.FCM_CLIENT_EMAIL : null,
     fcmPrivateKey: fcmConfigured ? value.FCM_PRIVATE_KEY.replace(/\\n/g, '\n') : null,
     callAiProvider: value.CALL_AI_PROVIDER,
+    webhookMaxAttempts: value.WEBHOOK_MAX_ATTEMPTS,
+    webhookBackoffSeconds: value.WEBHOOK_BACKOFF_SECONDS,
+    webhookBatch: value.WEBHOOK_BATCH,
+    webhookLeaseSeconds: value.WEBHOOK_LEASE_SECONDS,
+    webhookTimeoutMs: value.WEBHOOK_TIMEOUT_MS,
+    webhookPollSeconds: value.WEBHOOK_POLL_SECONDS,
+    // Tests call the drain by hand; a timer would make them race and would send
+    // real HTTPS requests to the example.com receivers they register.
+    webhookAutoDrain: value.NODE_ENV === 'test' ? false : value.WEBHOOK_AUTO_DRAIN,
   };
 }
 

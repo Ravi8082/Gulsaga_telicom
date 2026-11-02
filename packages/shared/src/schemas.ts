@@ -3,6 +3,9 @@
 
 import { z } from 'zod';
 import {
+  API_KEY_DEFAULT_EXPIRY_DAYS,
+  API_KEY_MAX_EXPIRY_DAYS,
+  API_KEY_SCOPES,
   BUSINESS_TYPE_KEYS,
   CALL_DIRECTIONS,
   CALL_LOG_SYNC_MAX_ENTRIES,
@@ -14,11 +17,17 @@ import {
   LEAD_SOURCE_KEYS,
   LEAD_STATUSES,
   MANUAL_CALL_SOURCES,
+  MAX_API_KEY_NAME_LENGTH,
   MAX_CALL_DISPOSITION_LENGTH,
   MAX_CALL_NOTE_LENGTH,
+  MAX_ERASURE_REASON_LENGTH,
+  MAX_TASK_NOTES_LENGTH,
+  MAX_TASK_TITLE_LENGTH,
   ONBOARDING_STEPS,
   QA_CHECKLIST_ITEM_KEYS,
   SUPPORTED_LOCALES,
+  TASK_LIST_LIMIT,
+  TASK_STATUSES,
   TEAM_SIZE_KEYS,
 } from './constants';
 import { ASSIGNABLE_ROLES } from './permissions';
@@ -658,6 +667,83 @@ export const qaReviewSchema = z.object({
 
 export type QaReviewInput = z.infer<typeof qaReviewSchema>;
 
+// ------------------------------------------------------------------- Phase 5A
+export const createTaskSchema = z.object({
+  leadId: z.string().uuid().optional(),
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Write the task')
+    .max(MAX_TASK_TITLE_LENGTH, `Use ${MAX_TASK_TITLE_LENGTH} characters or fewer`),
+  notes: blankToUndefined(MAX_TASK_NOTES_LENGTH),
+  dueAt: isoDateTime,
+  priority: leadPrioritySchema.default('normal'),
+  assignedUserId: z.string().uuid().optional(),
+});
+
+export const updateTaskSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Write the task').max(MAX_TASK_TITLE_LENGTH).optional(),
+    notes: blankToNull(MAX_TASK_NOTES_LENGTH),
+    dueAt: isoDateTime.optional(),
+    priority: leadPrioritySchema.optional(),
+    assignedUserId: z.string().uuid().optional(),
+    status: z.enum(TASK_STATUSES).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Choose something to change' });
+
+export const taskListQuerySchema = z.object({
+  leadId: z.string().uuid().optional(),
+  status: z.enum(TASK_STATUSES).optional(),
+  assignedUserId: z.string().uuid().optional(),
+  from: isoDateTime.optional(),
+  to: isoDateTime.optional(),
+  limit: z.coerce.number().int().min(1).max(TASK_LIST_LIMIT).default(100),
+});
+
+export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
+export type TaskListQuery = z.infer<typeof taskListQuerySchema>;
+
 export { callLogEntrySchema };
 
 export { onboardingDataValues };
+
+// ------------------------------------------------------------------- Phase 5B
+export const createApiKeySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Name the key')
+    .max(MAX_API_KEY_NAME_LENGTH, `Use ${MAX_API_KEY_NAME_LENGTH} characters or fewer`),
+  scopes: z
+    .array(z.enum(API_KEY_SCOPES))
+    .min(1, 'Choose at least one scope')
+    .max(API_KEY_SCOPES.length)
+    .refine((scopes) => new Set(scopes).size === scopes.length, 'Choose each scope once'),
+  expiresInDays: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(API_KEY_MAX_EXPIRY_DAYS, `Keys last at most ${API_KEY_MAX_EXPIRY_DAYS} days`)
+    .default(API_KEY_DEFAULT_EXPIRY_DAYS),
+});
+
+export type CreateApiKeyInput = z.infer<typeof createApiKeySchema>;
+
+// ------------------------------------------------------------------- Phase 5C
+export const createErasureRequestSchema = z.object({
+  leadId: z.string().uuid('Choose the lead whose data should be erased'),
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Explain why this request is being made')
+    .max(MAX_ERASURE_REASON_LENGTH, `Use ${MAX_ERASURE_REASON_LENGTH} characters or fewer`),
+});
+
+export const rejectErasureRequestSchema = z.object({
+  note: blankToUndefined(MAX_ERASURE_REASON_LENGTH),
+});
+
+export type CreateErasureRequestInput = z.infer<typeof createErasureRequestSchema>;
+export type RejectErasureRequestInput = z.infer<typeof rejectErasureRequestSchema>;

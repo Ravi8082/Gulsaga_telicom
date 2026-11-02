@@ -24,6 +24,8 @@ import {
   type TeamSizeBand,
 } from '@vaani/shared';
 import { PageHeader, Panel } from '@/components/app/panel';
+import { ApiKeysPanel } from '@/components/app/api-keys-panel';
+import { DataProtectionPanel } from '@/components/app/data-protection-panel';
 import { StateError, StateLoading } from '@/components/app/state';
 import { ApiError } from '@/lib/api';
 import {
@@ -75,12 +77,16 @@ export default function SettingsPage() {
   const session = useSession();
   const org = useOrganization(Boolean(session.data?.activeOrganization));
   const canManageOrg = (session.data?.permissions ?? []).includes(PERMISSIONS.ORG_MANAGE);
+  const canManageApiKeys = (session.data?.permissions ?? []).includes(PERMISSIONS.API_KEYS_MANAGE);
+  const permissions = session.data?.permissions ?? [];
+  const canExport = permissions.includes(PERMISSIONS.DATA_EXPORT);
+  const canDecideErasure = permissions.includes(PERMISSIONS.DATA_DELETE);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Your profile, your password, your workspace defaults and how long customer data is kept."
+        description="Your profile, your password, your workspace defaults, API keys, data protection and how long customer data is kept."
       />
 
       <ProfilePanel />
@@ -99,6 +105,10 @@ export default function SettingsPage() {
       ) : null}
 
       <RetentionPanel canManage={canManageOrg} />
+
+      {canManageApiKeys ? <ApiKeysPanel /> : null}
+
+      {canExport ? <DataProtectionPanel canDecide={canDecideErasure} /> : null}
 
       <Panel title="Not in settings yet">
         <ul className="space-y-2 text-sm leading-relaxed text-muted">

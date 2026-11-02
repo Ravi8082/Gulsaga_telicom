@@ -40,7 +40,12 @@ import {
   type UpdateLeadInput,
 } from '@vaani/shared';
 import type { AuthedRequest } from '../common/auth.types';
-import { CurrentAuth, RequireAnyPermissions, RequirePermissions } from '../common/decorators';
+import {
+  CurrentAuth,
+  RequireAnyPermissions,
+  RequireApiScopes,
+  RequirePermissions,
+} from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod.pipe';
 import { LeadsService } from './leads.service';
 
@@ -56,6 +61,7 @@ export class LeadsController {
   constructor(private readonly leads: LeadsService) {}
 
   @Get()
+  @RequireApiScopes('leads:read')
   list(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Query(new ZodValidationPipe(leadListQuerySchema)) query: LeadListQuery,
@@ -64,11 +70,13 @@ export class LeadsController {
   }
 
   @Get('counts')
+  @RequireApiScopes('leads:read')
   counts(@CurrentAuth() auth: NonNullable<AuthedRequest['auth']>): Promise<LeadCounts> {
     return this.leads.counts(auth);
   }
 
   @Get('board')
+  @RequireApiScopes('leads:read')
   board(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Query(new ZodValidationPipe(leadBoardQuerySchema)) query: LeadBoardQuery,
@@ -78,6 +86,7 @@ export class LeadsController {
 
   @Get('export')
   @RequirePermissions(PERMISSIONS.LEADS_EXPORT)
+  @RequireApiScopes('leads:read')
   async exportCsv(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Query(new ZodValidationPipe(leadExportQuerySchema)) query: LeadExportQuery,
@@ -95,6 +104,7 @@ export class LeadsController {
   }
 
   @Get(':id')
+  @RequireApiScopes('leads:read')
   detail(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Param('id', ParseUUIDPipe) leadId: string,
@@ -104,6 +114,7 @@ export class LeadsController {
 
   @Post()
   @HttpCode(201)
+  @RequireApiScopes('leads:write')
   create(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Body(new ZodValidationPipe(createLeadSchema)) body: CreateLeadInput,
@@ -113,6 +124,7 @@ export class LeadsController {
   }
 
   @Patch(':id')
+  @RequireApiScopes('leads:write')
   update(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Param('id', ParseUUIDPipe) leadId: string,
@@ -124,6 +136,7 @@ export class LeadsController {
 
   @Post(':id/stage')
   @HttpCode(200)
+  @RequireApiScopes('leads:write')
   moveStage(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Param('id', ParseUUIDPipe) leadId: string,
@@ -147,6 +160,7 @@ export class LeadsController {
 
   @Post(':id/activities')
   @HttpCode(200)
+  @RequireApiScopes('leads:write')
   logActivity(
     @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
     @Param('id', ParseUUIDPipe) leadId: string,

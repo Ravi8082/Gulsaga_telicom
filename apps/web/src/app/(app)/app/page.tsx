@@ -9,11 +9,17 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock3,
+  ListTodo,
   PhoneCall,
   RefreshCw,
   Timer,
 } from 'lucide-react';
-import { LEAD_OUTCOME_LABELS, translate, type MyDayDashboard } from '@vaani/shared';
+import {
+  LEAD_OUTCOME_LABELS,
+  translate,
+  type MyDayDashboard,
+  type MyDayTaskItem,
+} from '@vaani/shared';
 import { PageHeader, Panel } from '@/components/app/panel';
 import { StateEmpty, StateError, StateLoading } from '@/components/app/state';
 import {
@@ -25,6 +31,7 @@ import {
 } from '@/lib/dashboards';
 import { LEAD_PRIORITY_LABELS } from '@/lib/lead-format';
 import { useSession } from '@/lib/session';
+import { useUpdateTask } from '@/lib/tasks';
 import { useClientLocale } from '@/lib/use-client-locale';
 import { cn } from '@/lib/utils';
 
@@ -130,6 +137,13 @@ export default function MyDayPage() {
             <span className="inline-flex items-center gap-1.5">
               <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
               {myDay.data.followUps.upcoming} upcoming
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <ListTodo className="h-3.5 w-3.5" aria-hidden="true" />
+              {myDay.data.taskCounts.overdue + myDay.data.taskCounts.dueToday} task
+              {myDay.data.taskCounts.overdue + myDay.data.taskCounts.dueToday === 1 ? '' : 's'} due
+              {' · '}
+              {myDay.data.taskCounts.overdue} overdue
             </span>
             <span>
               Device call-log sync:{' '}
@@ -240,9 +254,80 @@ export default function MyDayPage() {
               </div>
             )}
           </Panel>
+
+          <Panel
+            title="Tasks"
+            description="Open tasks assigned to you, earliest first. A task is a reminder with an owner; it is not a call log."
+            actions={
+              <Link href="/app/tasks" className="btn-secondary btn-sm">
+                Manage tasks
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            }
+          >
+            {myDay.data.tasks.length === 0 ? (
+              <StateEmpty
+                title="No open tasks"
+                body="Add a task from the tasks screen or from a lead page to see it here."
+              />
+            ) : (
+              <ul className="divide-y divide-line/70">
+                {myDay.data.tasks.map((task) => (
+                  <MyDayTask key={task.id} task={task} timezone={myDay.data.timezone} />
+                ))}
+              </ul>
+            )}
+            {myDay.data.tasks.length === 50 ? (
+              <p className="pt-3 text-xs text-muted">
+                Showing the first 50 open tasks. Clear these to see the rest.
+              </p>
+            ) : null}
+          </Panel>
         </>
       )}
     </div>
+  );
+}
+
+function MyDayTask({ task, timezone }: { task: MyDayTaskItem; timezone: string }) {
+  const update = useUpdateTask(task.id);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-ink">{task.title}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <span>{formatTimeInZone(task.dueAt, timezone)}</span>
+          <span>{formatDayTitle(task.dueAt, timezone)}</span>
+          {task.leadId ? (
+            <Link href={`/app/leads/${task.leadId}`} className="link-quiet">
+              {task.leadName ?? 'Lead'}
+            </Link>
+          ) : (
+            <span>Internal</span>
+          )}
+          <span
+            className={cn(
+              'rounded-full border px-2 py-0.5 text-[0.65rem] font-medium uppercase tracking-[0.08em]',
+              BUCKET_STYLES[task.bucket],
+            )}
+          >
+            {task.bucket === 'overdue' && task.daysOverdue > 0
+              ? `${task.daysOverdue}d late`
+              : BUCKET_LABELS[task.bucket]}
+          </span>
+        </p>
+      </div>
+      <button
+        type="button"
+        className="btn-secondary btn-sm shrink-0"
+        disabled={update.isPending}
+        onClick={() => update.mutate({ status: 'done' })}
+        aria-label={`Mark "${task.title}" done`}
+      >
+        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+        Done
+      </button>
+    </li>
   );
 }
 
