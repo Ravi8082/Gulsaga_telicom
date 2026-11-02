@@ -8,6 +8,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
 import { CallsModule } from './calls/calls.module';
+import { CampaignsModule } from './campaigns/campaigns.module';
 import { CommonModule } from './common/common.module';
 import { CsrfGuard } from './common/csrf.guard';
 import { PermissionsGuard } from './common/decorators';
@@ -19,8 +20,10 @@ import { AppConfigModule } from './config/config.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
 import { DbModule } from './db/db.module';
 import { DevicesModule } from './devices/devices.module';
+import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { HealthModule } from './health/health.module';
 import { ImportsModule } from './imports/imports.module';
+import { InsightsModule } from './insights/insights.module';
 import { LeadsModule } from './leads/leads.module';
 import { OrgModule } from './orgs/org.module';
 import { PipelinesModule } from './pipelines/pipelines.module';
@@ -48,6 +51,9 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     PipelinesModule,
     LeadsModule,
     CallsModule,
+    FollowUpsModule,
+    CampaignsModule,
+    InsightsModule,
     DashboardsModule,
     DevicesModule,
     ImportsModule,

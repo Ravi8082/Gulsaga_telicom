@@ -3,23 +3,25 @@
 An India-first, call-led sales CRM for teams of 5–200 agents. This repository contains the
 **Phase 1 foundation** — monorepo, database schema with row-level security, authentication and roles,
 organization onboarding, the audit log, the public website and the design system — plus the **Phase 2 lead
-slice** (leads, pipeline, CSV import/export, outbound webhooks) and the **Phase 3 calling core**: call records,
-consented recording sync, call-log privacy, My Day / Team / Operations and a native Android agent app.
-What is deliberately absent is listed at the bottom of this file and in the phase reports.
+slice** (leads, pipeline, CSV import/export, outbound webhooks), the **Phase 3 calling core** (call records,
+consented recording sync, call-log privacy, My Day / Team / Operations and a native Android agent app) and the
+**Phase 4 expansion**: follow-up email, dialler campaigns, and call transcripts/summaries/QA behind a provider
+that stays off until an operator configures it. What is deliberately absent is listed at the bottom of this
+file and in the phase reports.
 
 Vaani CRM is an original product. It is not a copy of TeleCRM or any other CRM, and it shares
 no source, text, logo, branding or visual design with any of them.
 
 ## What is here
 
-| Path              | What it is                                                                                                                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`        | NestJS 11 API. Global prefix `api/v1`, argon2id passwords, rotating refresh tokens, bearer + cookie auth, CSRF, permissions, audit, public forms, leads, pipeline, CSV import, webhooks, calls, recordings, dashboards, devices. |
-| `apps/web`        | Next.js 15 App Router. Public site, auth, onboarding, app shell, leads, pipeline, import, My Day, Team and Operations.                                                                                                           |
-| `apps/android`    | Native Kotlin/Compose agent app: My Day queue, one-tap dial, post-call wrap-up, call-log sync, consented recording upload, offline queue.                                                                                        |
-| `packages/shared` | Zod schemas, permissions matrix, plan definitions, phone normalisation, lead/call constants, locale constants. Shared contract across API, web and Android.                                                                      |
-| `packages/db`     | Thirteen SQL migrations, row-level security policies, grants, the migrate/seed scripts and the RLS integration suite.                                                                                                            |
-| `scripts`         | Local embedded PostgreSQL, the license gate and the copyright-header tool.                                                                                                                                                       |
+| Path              | What it is                                                                                                                                                                                                                                                                 |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`        | NestJS 11 API. Global prefix `api/v1`, argon2id passwords, rotating refresh tokens, bearer + cookie auth, CSRF, permissions, audit, public forms, leads, pipeline, CSV import, webhooks, calls, recordings, follow-ups, campaigns, call intelligence, dashboards, devices. |
+| `apps/web`        | Next.js 15 App Router. Public site, auth, onboarding, app shell, leads, pipeline, import, My Day, Team, Operations, follow-ups outbox, dialler campaigns and the call-intelligence panel on a lead.                                                                        |
+| `apps/android`    | Native Kotlin/Compose agent app: My Day queue, one-tap dial, post-call wrap-up, call-log sync, consented recording upload, offline queue.                                                                                                                                  |
+| `packages/shared` | Zod schemas, permissions matrix, plan definitions, phone normalisation, lead/call/QA constants, locale constants. Shared contract across API, web and Android.                                                                                                             |
+| `packages/db`     | Eighteen SQL migrations, row-level security policies, grants, the migrate/seed scripts and the RLS integration suite.                                                                                                                                                      |
+| `scripts`         | Local embedded PostgreSQL, the license gate and the copyright-header tool.                                                                                                                                                                                                 |
 
 ## Prerequisites
 
@@ -39,7 +41,7 @@ notepad .env   # fill in the blanks: the three database URLs, the four DEV_DB_* 
                # Nothing in the template is a working secret and no script will guess one for you.
 
 npm ci
-npm run db:setup   # start PostgreSQL, apply the 14 migrations, load the reference seed
+npm run db:setup   # start PostgreSQL, apply the 18 migrations, load the reference seed
 npm run dev        # API on http://localhost:3001, web on http://localhost:3000
 ```
 
@@ -102,17 +104,32 @@ against any database whose name does not end in `_test`. Your development databa
 ## Product status
 
 Public site: home, features, pricing, integrations, use cases, security, help, contact, demo
-request, plus the legal pages (terms, privacy, cookies, DPA). The web build emits 36 routes.
+request, plus the legal pages (terms, privacy, cookies, DPA). The web build emits 37 routes.
 
-Signed-in: onboarding wizard (each step persisted server-side), My Day (`/app`), members, roles, audit
-log, plan, settings, **leads list and detail**, **pipeline board**, **CSV import/export**, **Team** and
-**Operations**.
+Signed-in: onboarding wizard (each step persisted server-side), My Day (`/app`), members, roles, audit log,
+plan, settings, **leads list and detail**, **pipeline board**, **CSV import/export**, **Team**,
+**Operations**, **Follow-ups** (outbox) and **Dialler campaigns**.
 
 Lead visibility follows the role matrix: agents see their own leads, team leads see their team's, and
 admin/manager/owner see the whole organization. Leads carry a stage, status, priority, owner, deal value
 and next follow-up; every call, note, stage change and assignment appears on an append-only timeline.
 CSV import previews and validates in the browser, then commits server-side with per-organization phone
 dedupe. Outbound webhooks are signed with HMAC-SHA256.
+
+Follow-ups: email is the only connected channel. A message goes to the address stored on the lead — the
+request has no recipient field, so it cannot be used as an open relay. Delivery status comes from the mail
+transport, and the message and its result are kept on the lead timeline. WhatsApp and SMS stay disabled until
+a provider is connected; the API returns `PROVIDER_NOT_CONFIGURED` rather than pretending to send.
+
+Dialler campaigns: create a campaign with an agent list and optional stage/source/priority filters, then
+**Start** it once. Matching open leads are split round-robin or kept with their current owner, capped per
+campaign, and each agent sees their share in My Day and the Android app. Metrics come from calls actually
+placed after assignment.
+
+Call intelligence: a lead screen lists its calls, and the panel can generate a transcript and summary, then
+record a QA scorecard against a fixed six-item rubric. **Analysis is off by default** (`CALL_AI_PROVIDER=none`).
+The demo `stub` provider never processes audio, labels its output as a demo transcript, and is refused in
+production. No real transcription provider is wired.
 
 Calling: an agent logs a wrap-up from the app or the API, idempotently by `clientCallId`. The Android app
 reads the device call log under `READ_CALL_LOG`, sends the window to `/calls/sync`, and the **server**
@@ -124,15 +141,16 @@ Roles implemented as a fixed matrix: owner, admin, manager, team_lead, agent, qa
 
 ## Not built yet (deliberately out of Phase 4)
 
-AI transcription/scoring/QA, WhatsApp and email conversations, tasks and reminders as records, API keys,
-webhook management UI, data export and a right-to-erasure workflow, billing checkout, push delivery (no
-Firebase project configured), 2FA/SSO, organization deletion, on-device call recording, follow-up message
-channels and dialler campaigns. Leads can now be exported as CSV (permission-gated) and Operations shows a
-daily activity trend. Email can go through SMTP (`MAIL_TRANSPORT=smtp`, verified at startup and mandatory in
-production) but no relay is configured in this checkout, so no real message has been sent from it. Redis
-throttling and the BullMQ retention sweep now exist but have never run against a live Redis — without
-`REDIS_URL` the queue stays inert and `npm run retention` is the only sweep. Webhook delivery is still
-best-effort in-process.
+WhatsApp and SMS sending, email reply sync and a threaded conversation inbox, tasks and reminders as records,
+API keys, webhook management UI, data export and a right-to-erasure workflow, billing checkout, push delivery
+(no Firebase project configured), 2FA/SSO, organization deletion, on-device call recording, and AI coaching.
+Call analysis is built behind a provider seam but **no real provider is configured**, so in this checkout the
+analyse endpoint answers "not configured" and generates nothing. Leads can be exported as CSV
+(permission-gated), and Operations shows a daily activity trend. Email can go through SMTP
+(`MAIL_TRANSPORT=smtp`, verified at startup and mandatory in production) but no relay is configured in this
+checkout, so no real message has been sent from it. Redis throttling and the BullMQ retention sweep now exist
+but have never run against a live Redis — without `REDIS_URL` the queue stays inert and `npm run retention` is
+the only sweep. Webhook delivery is still best-effort in-process.
 Hindi strings exist for role/plan labels and navigation, but the app screens are English-first.
 
 Read [`docs/phase-3-report.md`](docs/phase-3-report.md) for what Phase 3 verified, what it did not, and
@@ -141,8 +159,9 @@ daily for two weeks before Phase 4. Phase 4A (storage, queues, hardening, databa
 verified against PostgreSQL 16 in CI; read [`docs/phase-4-report.md`](docs/phase-4-report.md) for what it
 covered, what it deliberately did not, and the decisions it needs from you. That report also covers the
 pilot kit started after the gate: SMTP that refuses to start without a working relay, release builds that
-refuse to run without your key, and `npm run usage:digest` for the two-week gate count. Phase 4B (AI call
-processing) does not start until you approve that report.
+refuse to run without your key, and `npm run usage:digest` for the two-week gate count. Phase 4D (follow-up
+email and dialler campaigns) and the 4B call-intelligence seam are in the same report; enabling a real
+transcription provider still needs your DPDP decision.
 
 ## Licence and ownership
 

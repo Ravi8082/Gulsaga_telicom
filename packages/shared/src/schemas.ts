@@ -6,6 +6,9 @@ import {
   BUSINESS_TYPE_KEYS,
   CALL_DIRECTIONS,
   CALL_LOG_SYNC_MAX_ENTRIES,
+  CAMPAIGN_ASSIGNMENT_MODES,
+  CAMPAIGN_MAX_LEADS,
+  FOLLOW_UP_CHANNELS,
   LEAD_OUTCOMES,
   LEAD_PRIORITIES,
   LEAD_SOURCE_KEYS,
@@ -14,6 +17,7 @@ import {
   MAX_CALL_DISPOSITION_LENGTH,
   MAX_CALL_NOTE_LENGTH,
   ONBOARDING_STEPS,
+  QA_CHECKLIST_ITEM_KEYS,
   SUPPORTED_LOCALES,
   TEAM_SIZE_KEYS,
 } from './constants';
@@ -577,6 +581,82 @@ export type CallLogSyncInput = z.infer<typeof callLogSyncSchema>;
 export type CallListQuery = z.infer<typeof callListQuerySchema>;
 export type OperationsQuery = z.infer<typeof operationsQuerySchema>;
 export type RegisterPushTokenInput = z.infer<typeof registerPushTokenSchema>;
+
+// ------------------------------------------------------------------- Phase 4D
+export const followUpChannelSchema = z.enum(FOLLOW_UP_CHANNELS);
+
+/**
+ * The recipient is never part of the request: email goes to the lead's stored
+ * address, so this endpoint cannot be used to send arbitrary mail.
+ */
+export const sendFollowUpSchema = z
+  .object({
+    leadId: z.string().uuid(),
+    channel: followUpChannelSchema.default('email'),
+    subject: blankToUndefined(160),
+    body: z.string().trim().min(1, 'Write the message').max(2000),
+  })
+  .refine((value) => value.channel !== 'email' || Boolean(value.subject), {
+    message: 'Add a subject line',
+    path: ['subject'],
+  });
+
+export const followUpListQuerySchema = z.object({
+  leadId: z.string().uuid().optional(),
+  channel: followUpChannelSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const createCampaignSchema = z.object({
+  name: z.string().trim().min(1, 'Name the campaign').max(80),
+  assignmentMode: z.enum(CAMPAIGN_ASSIGNMENT_MODES).default('round_robin'),
+  stageId: z.string().uuid().optional(),
+  source: leadSourceSchema.optional(),
+  priority: leadPrioritySchema.optional(),
+  maxLeads: z.coerce.number().int().min(1).max(CAMPAIGN_MAX_LEADS).default(100),
+  agentIds: z
+    .array(z.string().uuid())
+    .min(1, 'Choose at least one agent')
+    .max(50)
+    .refine((ids) => new Set(ids).size === ids.length, 'Choose each agent once'),
+});
+
+export const campaignActionSchema = z.object({
+  action: z.enum(['start', 'pause', 'resume', 'complete']),
+});
+
+export type SendFollowUpInput = z.infer<typeof sendFollowUpSchema>;
+export type FollowUpListQuery = z.infer<typeof followUpListQuerySchema>;
+export type CreateCampaignInput = z.infer<typeof createCampaignSchema>;
+export type CampaignActionInput = z.infer<typeof campaignActionSchema>;
+
+// ------------------------------------------------------------------- Phase 4B
+export const qaReviewSchema = z.object({
+  score: z.coerce
+    .number()
+    .int('Use a whole number')
+    .min(0, 'Score cannot be negative')
+    .max(100, 'Score cannot exceed 100'),
+  checklist: z
+    .array(
+      z.object({
+        key: z.enum(QA_CHECKLIST_ITEM_KEYS),
+        met: z.boolean(),
+      }),
+    )
+    .length(
+      QA_CHECKLIST_ITEM_KEYS.length,
+      `Score all ${QA_CHECKLIST_ITEM_KEYS.length} checklist items`,
+    )
+    .refine(
+      (items) => new Set(items.map((item) => item.key)).size === items.length,
+      'Score each checklist item once',
+    ),
+  notes: blankToUndefined(4000),
+});
+
+export type QaReviewInput = z.infer<typeof qaReviewSchema>;
 
 export { callLogEntrySchema };
 

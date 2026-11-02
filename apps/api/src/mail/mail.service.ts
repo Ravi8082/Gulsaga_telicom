@@ -13,7 +13,14 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
-  purpose: 'email_verification' | 'password_reset' | 'invitation';
+  purpose: 'email_verification' | 'password_reset' | 'invitation' | 'follow_up';
+}
+
+/** The transport's answer. A follow-up is only marked sent when this says it left. */
+export interface MailDelivery {
+  ok: boolean;
+  ref: string | null;
+  errorCode?: string;
 }
 
 interface StoredMail extends MailMessage {
@@ -73,7 +80,7 @@ export class MailService implements OnModuleInit {
     }
   }
 
-  async send(message: MailMessage): Promise<void> {
+  async send(message: MailMessage): Promise<MailDelivery> {
     if (this.transport) {
       try {
         const info = await this.transport.sendMail({
@@ -83,14 +90,16 @@ export class MailService implements OnModuleInit {
           text: message.text,
         });
         this.logger.log({ event: 'mail.sent', mailId: info.messageId, purpose: message.purpose });
+        return { ok: true, ref: info.messageId };
       } catch (error) {
+        const code = smtpErrorCode(error);
         this.logger.error({
           event: 'mail.send_failed',
           purpose: message.purpose,
-          code: smtpErrorCode(error),
+          code,
         });
+        return { ok: false, ref: null, errorCode: code };
       }
-      return;
     }
 
     const stored: StoredMail = {
@@ -102,6 +111,7 @@ export class MailService implements OnModuleInit {
     const file = path.join(this.config.mailboxDir, `${Date.now()}-${stored.id}.json`);
     fs.writeFileSync(file, JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 });
     this.logger.log({ event: 'mail.queued', mailId: stored.id, purpose: message.purpose });
+    return { ok: true, ref: stored.id };
   }
 
   /** Development-only view used by the local mailbox page. */

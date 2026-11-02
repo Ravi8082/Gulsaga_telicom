@@ -244,11 +244,13 @@ host plus `localhost`/`127.0.0.1` in the debug manifest.
 `@vaani/shared` is imported by the API, the web app **and** the DB seed script, so a permission key,
 plan code or schema shape cannot drift between tiers. Notable pieces:
 
-- [permissions.ts](../packages/shared/src/permissions.ts) — 26 permission keys, 6 system roles, the role
-  → permission matrix, labels (en/hi) and `ASSIGNABLE_ROLES`. `owner` receives all 26; `admin` and
-  `manager` receive every Phase 3 key; `team_lead` receives all six except `calls.view.all`; `agent`
-  receives `calls.log`, `calls.view.own`, `recordings.upload` and `recordings.listen`; `qa_reviewer` has
-  no call or recording permission yet.
+- [permissions.ts](../packages/shared/src/permissions.ts) — 29 permission keys, 6 system roles, the role
+  → permission matrix, labels (en/hi) and `ASSIGNABLE_ROLES`. `owner` receives all 29; `admin` and
+  `manager` receive every operational key; `team_lead` receives all calls keys except `calls.view.all`;
+  `agent` receives `calls.log`, `calls.view.own`, `recordings.upload`, `recordings.listen` and
+  `follow_ups.send`; `qa_reviewer` receives `calls.view.all`, `calls.analyse`, `recordings.listen` and
+  `qa.review`. Campaign management is owner/admin/manager only, because distributing leads crosses the
+  team boundary.
 - [plans.ts](../packages/shared/src/plans.ts) — ₹ INR plan catalogue used by pricing pages and
   `GET /public/plans`.
 - [phone.ts](../packages/shared/src/phone.ts) — Indian mobile normalisation (strip separators, `+91`/`0`
@@ -256,15 +258,32 @@ plan code or schema shape cannot drift between tiers. Notable pieces:
 - [schemas.ts](../packages/shared/src/schemas.ts) — every request body the API accepts, including
   `createLeadSchema`, `updateLeadSchema`, `leadListQuerySchema`, `moveLeadStageSchema`, `assignLeadSchema`,
   `logActivitySchema`, `importRowsSchema` (max 2000 rows), `createWebhookSchema`, `createCallSchema`,
-  `updateCallSchema`, `callLogSyncSchema`, `callListQuerySchema`, `registerPushTokenSchema` and
-  `operationsQuerySchema`.
+  `updateCallSchema`, `callLogSyncSchema`, `callListQuerySchema`, `registerPushTokenSchema`,
+  `operationsQuerySchema`, `sendFollowUpSchema`, `followUpListQuerySchema`, `createCampaignSchema`,
+  `campaignActionSchema` and `qaReviewSchema`.
 - [constants.ts](../packages/shared/src/constants.ts) — default pipeline stages, lead statuses, priorities,
-  outcomes, source keys, call directions/sources/recording states and their labels.
+  outcomes, source keys, follow-up channels, campaign statuses/assignment modes, call
+  directions/sources/recording states, call sentiments, transcript languages and the fixed six-item QA
+  rubric, with their labels.
 
 `roles.manage`, `leads.export`, `qa.review`, `reports.view` (dashboards only today), `integrations.manage`
-(webhooks only), `api_keys.manage`, `data.export` and `billing.manage` are declared in the matrix before
-their full surfaces exist. `leads.*`, `calls.*`, `recordings.*`, `integrations.manage` and `reports.view`
-now have endpoints; the rest are reserved names so Phase 4 does not invent a parallel vocabulary.
+(webhooks only), `api_keys.manage`, `data.export`, `data.delete` and `billing.manage` are declared in the
+matrix before their full surfaces exist. `leads.*`, `follow_ups.send`, `campaigns.manage`, `calls.*`,
+`recordings.*`, `integrations.manage` and `reports.view` now have endpoints; the rest are reserved names so
+Phase 4 does not invent a parallel vocabulary.
+
+### 6.1 Phase 4D and 4B tables
+
+- `follow_up_messages` — one row per send attempt against a lead: channel, status (`sent`/`failed`),
+  recipient snapshotted at send time, subject/body, provider, error code. Append-only from the app's point of
+  view; only the retention sweep deletes. RLS by `organization_id`.
+- `dialler_campaigns`, `campaign_agents`, `campaign_leads` — a campaign is a saved audience plus a selected
+  agent list. Children are written once when the campaign starts, which is why they carry no update policy.
+  Metrics are derived from `calls`, never stored counters.
+- `call_transcripts`, `call_insights`, `qa_reviews` — one row each per call, unique on
+  `(organization_id, call_id)`. The transcript and insight are provider output (the stub today); the QA
+  review is human input with a six-item checklist and a 0–100 score. All three are `ENABLE` + `FORCE` RLS
+  and reference `calls(organization_id, id)` with a composite foreign key, so a row cannot cross tenants.
 
 ## 7. Tooling and environment
 

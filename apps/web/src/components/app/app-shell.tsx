@@ -50,6 +50,12 @@ const WORKSPACE: NavItem[] = [
   { href: '/app/leads', key: 'nav.leads', anyPermission: LEAD_VIEWS },
   { href: '/app/pipeline', key: 'nav.pipeline', anyPermission: LEAD_VIEWS },
   { href: '/app/import', key: 'nav.importLeads', anyPermission: LEAD_VIEWS },
+  { href: '/app/follow-ups', key: 'nav.followUps', anyPermission: LEAD_VIEWS },
+  {
+    href: '/app/campaigns',
+    key: 'nav.campaigns',
+    permission: PERMISSIONS.CAMPAIGNS_MANAGE,
+  },
   {
     href: '/app/team',
     key: 'nav.team',

@@ -434,3 +434,70 @@ export const CALL_LOG_SYNC_MAX_AGE_DAYS = 90;
 
 export const MAX_CALL_NOTE_LENGTH = 2000;
 export const MAX_CALL_DISPOSITION_LENGTH = 80;
+
+// ------------------------------------------------------------------- Phase 4D
+export const FOLLOW_UP_CHANNELS = ['email', 'whatsapp', 'sms'] as const;
+export type FollowUpChannel = (typeof FOLLOW_UP_CHANNELS)[number];
+
+export const FOLLOW_UP_CHANNEL_LABELS: Record<FollowUpChannel, string> = {
+  email: 'Email',
+  whatsapp: 'WhatsApp',
+  sms: 'SMS',
+};
+
+export const CAMPAIGN_STATUSES = ['draft', 'running', 'paused', 'completed'] as const;
+export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
+
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  draft: 'Draft',
+  running: 'Running',
+  paused: 'Paused',
+  completed: 'Completed',
+};
+
+export const CAMPAIGN_ASSIGNMENT_MODES = ['round_robin', 'keep_owner'] as const;
+export type CampaignAssignmentMode = (typeof CAMPAIGN_ASSIGNMENT_MODES)[number];
+
+export const CAMPAIGN_ASSIGNMENT_MODE_LABELS: Record<CampaignAssignmentMode, string> = {
+  round_robin: 'Split evenly across the chosen agents',
+  keep_owner: 'Keep the current owner where there is one',
+};
+
+export const CAMPAIGN_MAX_LEADS = 500;
+
+// ------------------------------------------------------------------- Phase 4B
+export const CALL_SENTIMENTS = ['positive', 'neutral', 'negative'] as const;
+export type CallSentiment = (typeof CALL_SENTIMENTS)[number];
+
+export const CALL_SENTIMENT_LABELS: Record<CallSentiment, string> = {
+  positive: 'Positive',
+  neutral: 'Neutral',
+  negative: 'Negative',
+};
+
+export const QA_CHECKLIST_ITEM_KEYS = [
+  'greeting',
+  'needs',
+  'accuracy',
+  'consent',
+  'next_step',
+  'etiquette',
+] as const;
+export type QaChecklistKey = (typeof QA_CHECKLIST_ITEM_KEYS)[number];
+
+/**
+ * Fixed rubric so scores compare across reviewers. Each key is stored with a
+ * met/not-met flag; the note that goes with a score is free text.
+ */
+export const QA_CHECKLIST_ITEMS: readonly { key: QaChecklistKey; label: string }[] = [
+  { key: 'greeting', label: 'Opened with a greeting and introduced the company' },
+  { key: 'needs', label: 'Asked what the customer actually needs' },
+  { key: 'accuracy', label: 'Shared accurate pricing and availability' },
+  { key: 'consent', label: 'Took consent before recording or sharing details' },
+  { key: 'next_step', label: 'Confirmed a clear next step' },
+  { key: 'etiquette', label: 'Stayed courteous and let the customer speak' },
+];
+
+/** Language codes the analysis seam accepts today. */
+export const CALL_TRANSCRIPT_LANGUAGES = ['en-IN', 'hi-IN'] as const;
+export type CallTranscriptLanguage = (typeof CALL_TRANSCRIPT_LANGUAGES)[number];

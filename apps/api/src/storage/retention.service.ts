@@ -9,6 +9,7 @@ import { StorageService } from './storage.service';
 export interface RetentionReport {
   driver: 'local' | 's3';
   recordingsRemoved: number;
+  messagesRemoved: number;
   organizations: number;
 }
 
@@ -16,6 +17,11 @@ interface ExpiredRow {
   organization_id: string;
   call_id: string;
   storage_key: string;
+}
+
+interface ExpiredMessageRow {
+  organization_id: string;
+  removed: number;
 }
 
 /**
@@ -54,20 +60,60 @@ export class RecordingRetentionService {
     }
 
     const recordingsRemoved = [...perOrg.values()].reduce((total, count) => total + count, 0);
-    for (const [organizationId, count] of perOrg) {
+    const messages = new Map<string, number>();
+    for (let pass = 0; pass < maxBatches; pass += 1) {
+      const rows = await this.db.withTenant(null, null, (client) =>
+        client.query<ExpiredMessageRow>(
+          'SELECT organization_id, removed FROM follow_up_messages_delete_expired($1)',
+          [batch],
+        ),
+      );
+      if (rows.rows.length === 0) break;
+
+      let deleted = 0;
+      for (const row of rows.rows) {
+        deleted += row.removed;
+        messages.set(row.organization_id, (messages.get(row.organization_id) ?? 0) + row.removed);
+      }
+      if (deleted < batch) break;
+    }
+
+    const messagesRemoved = [...messages.values()].reduce((total, count) => total + count, 0);
+    const audited = new Set([...perOrg.keys(), ...messages.keys()]);
+    for (const organizationId of audited) {
+      const recordingCount = perOrg.get(organizationId) ?? 0;
+      const messageCount = messages.get(organizationId) ?? 0;
       await this.db.withTenant(organizationId, null, async (client) => {
-        await this.audit.record(client, organizationId, {
-          action: 'call.recording_retention_swept',
-          entityType: 'organization',
-          entityId: null,
-          summary: `${count} recording(s) past the retention window were removed`,
-          actorUserId: null,
-          actorEmail: null,
-          metadata: { count, driver: this.storage.driverId },
-        });
+        if (recordingCount > 0) {
+          await this.audit.record(client, organizationId, {
+            action: 'call.recording_retention_swept',
+            entityType: 'organization',
+            entityId: null,
+            summary: `${recordingCount} recording(s) past the retention window were removed`,
+            actorUserId: null,
+            actorEmail: null,
+            metadata: { count: recordingCount, driver: this.storage.driverId },
+          });
+        }
+        if (messageCount > 0) {
+          await this.audit.record(client, organizationId, {
+            action: 'follow_up.retention_swept',
+            entityType: 'organization',
+            entityId: null,
+            summary: `${messageCount} follow-up message(s) past the retention window were removed`,
+            actorUserId: null,
+            actorEmail: null,
+            metadata: { count: messageCount },
+          });
+        }
       });
     }
 
-    return { driver: this.storage.driverId, recordingsRemoved, organizations: perOrg.size };
+    return {
+      driver: this.storage.driverId,
+      recordingsRemoved,
+      messagesRemoved,
+      organizations: audited.size,
+    };
   }
 }

@@ -51,6 +51,7 @@ describe('permissionsForRole', () => {
     expect(permissionsForRole('agent')).toEqual([
       PERMISSIONS.ORG_VIEW,
       PERMISSIONS.LEADS_VIEW_OWN,
+      PERMISSIONS.FOLLOW_UPS_SEND,
       PERMISSIONS.CALLS_LOG,
       PERMISSIONS.CALLS_VIEW_OWN,
       PERMISSIONS.RECORDINGS_UPLOAD,
@@ -59,6 +60,14 @@ describe('permissionsForRole', () => {
     expect(roleHasPermission('agent', PERMISSIONS.CALLS_VIEW_TEAM)).toBe(false);
     expect(roleHasPermission('agent', PERMISSIONS.MEMBERS_INVITE)).toBe(false);
     expect(roleHasPermission('agent', PERMISSIONS.AUDIT_VIEW)).toBe(false);
+    expect(roleHasPermission('agent', PERMISSIONS.CAMPAIGNS_MANAGE)).toBe(false);
+  });
+
+  it('keeps campaign distribution above the team lead', () => {
+    expect(roleHasPermission('manager', PERMISSIONS.CAMPAIGNS_MANAGE)).toBe(true);
+    expect(roleHasPermission('team_lead', PERMISSIONS.CAMPAIGNS_MANAGE)).toBe(false);
+    expect(roleHasPermission('team_lead', PERMISSIONS.FOLLOW_UPS_SEND)).toBe(true);
+    expect(roleHasPermission('qa_reviewer', PERMISSIONS.FOLLOW_UPS_SEND)).toBe(false);
   });
 
   it('keeps deletion and checkout away from an admin', () => {
@@ -72,6 +81,14 @@ describe('permissionsForRole', () => {
     expect(roleHasPermission('qa_reviewer', PERMISSIONS.QA_REVIEW)).toBe(true);
     expect(roleHasPermission('qa_reviewer', PERMISSIONS.LEADS_VIEW_ALL)).toBe(false);
     expect(roleHasPermission('qa_reviewer', PERMISSIONS.MEMBERS_MANAGE)).toBe(false);
+    expect(roleHasPermission('qa_reviewer', PERMISSIONS.CALLS_VIEW_ALL)).toBe(true);
+    expect(roleHasPermission('qa_reviewer', PERMISSIONS.CALLS_ANALYSE)).toBe(true);
+  });
+
+  it('lets team leads analyse calls without letting agents do it', () => {
+    expect(roleHasPermission('team_lead', PERMISSIONS.CALLS_ANALYSE)).toBe(true);
+    expect(roleHasPermission('manager', PERMISSIONS.CALLS_ANALYSE)).toBe(true);
+    expect(roleHasPermission('agent', PERMISSIONS.CALLS_ANALYSE)).toBe(false);
   });
 
   it('splits lead scope by seniority', () => {

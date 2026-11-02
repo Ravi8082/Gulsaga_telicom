@@ -71,7 +71,7 @@ class FakeRetention {
   readonly batches: number[] = [];
   async run(batch: number): Promise<RetentionReport> {
     this.batches.push(batch);
-    return { driver: 'local', recordingsRemoved: 4, organizations: 2 };
+    return { driver: 'local', recordingsRemoved: 4, messagesRemoved: 0, organizations: 2 };
   }
 }
 

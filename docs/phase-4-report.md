@@ -1,10 +1,12 @@
 # Phase 4 report — Vaani CRM
 
 **Status: Phase 4A (storage, queues, hardening, database tooling) is complete and this is the 4A gate.
-Phase 4B (AI call processing) and 4D (expansion) have not been started, and 4B is blocked on a decision
-from you (§6).** Note that the Phase 3 → Phase 4 usage gate in your brief — _at least 10 real agents using
-the core calling workflow daily for two weeks_ — has still not happened. 4A is infrastructure work that was
-worth doing regardless; it is not a substitute for that usage evidence.
+The remaining 4D surface — follow-up messages and dialler campaigns (§9) — and the call-intelligence half of
+4B (§10) were built afterwards and are covered by the same test suite. The AI part of 4B ships behind a
+provider seam that is switched off by default: no audio is processed and no third party is contacted until
+you choose a provider (§6.5).** Note that the Phase 3 → Phase 4 usage gate in your brief — _at least 10 real
+agents using the core calling workflow daily for two weeks_ — has still not happened. 4A is infrastructure
+work that was worth doing regardless; it is not a substitute for that usage evidence.
 
 Verified on 2026-11-02 on the local machine (Windows, Node 24.18.0, embedded PostgreSQL 17.10) **and** on
 GitHub Actions, where the same tree runs against PostgreSQL 16.15. The work is committed and pushed:
@@ -160,12 +162,17 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
 - **4A-9 pilot kit, in progress**: SMTP transport, fail-closed release signing and the usage digest are built;
   still missing invite flow rehearsal with a second person and the real release keystore (nothing is
   distributable until you provide one).
-- **Phase 4B** entirely: transcription, call summaries, suggested dispositions, QA scorecards, coaching.
-  Blocked on your decision about the provider and on sending customer audio off your infrastructure (DPDP).
-- **Phase 4D**: funnel analytics beyond the current stage table, follow-up channel routing, dialler campaigns,
-  CSV exports.
-- Billing, tenant isolation at the storage-bucket level, an admin console for support impersonation, and any
-  telephony/SIP integration. Nothing invented here is claimed as done.
+- **A real AI provider.** 4B's pipeline, schema and screens exist (§10), but `CALL_AI_PROVIDER` accepts only
+  `none` and `stub` in this tree. The stub writes an explicitly-labelled demo transcript without touching
+  audio; nothing sends customer audio anywhere. A real provider needs your DPDP decision (§6.5) and code.
+- **Coaching, whisper/barge-in, live assist, call scoring from audio.** The QA scorecard is a human review
+  form; nothing scores calls automatically.
+- **WhatsApp and SMS sending, and reply sync.** The follow-up channel stores and shows email only; the other
+  channels are refused with `503` rather than faked (§9). No inbound message ingestion.
+- **Telephony/SIP integration.** Dialler campaigns assign leads to agents; the dial itself is still the
+  handset's own dialler through the Android app. There is no predictive dialling or call bridging.
+- Billing, tenant isolation at the storage-bucket level, and an admin console for support impersonation.
+  Nothing invented here is claimed as done.
 
 ## 6. Decisions I need from you before the pilot
 
@@ -178,9 +185,12 @@ present on the app document with `connect-src 'self' http://localhost:3001`.
    build first (4A-9).
 4. **SMTP** for real invites — the provider and the sending domain. The transport exists and fails closed; I need
    a relay (host, port, login if any) and a verified `MAIL_FROM` domain to prove one real delivery.
-5. **DPDP stance on 4B.** Transcription means sending recorded customer audio to a third party. That is your
-   compliance call, not a technical one, and I will not wire a provider into the pipeline without it.
-6. **Housekeeping, still pending your confirmation:** the old local `vaani_dev` database still exists and holds
+5. **DPDP stance on transcription.** Transcription means sending recorded customer audio to a third party. That
+   is your compliance call, not a technical one. The provider seam is built and switched off (§10); I need your
+   decision on the provider and on where audio may be processed before wiring one in.
+6. **A WhatsApp or SMS provider**, if you want those follow-up channels to actually send. Email is connected
+   through the SMTP relay; the other two channels refuse to pretend.
+7. **Housekeeping, still pending your confirmation:** the old local `vaani_dev` database still exists and holds
    one real personal email address. Say the word and I drop it; until then it stays untouched.
 
 ## 7. Update, 2026-11-02: SMTP shipped (4A-9, first slice)
@@ -251,3 +261,103 @@ the product, and reading the existing data over time. Neither needed a schema ch
 Still open in 4D: the follow-up message channel (needs a WhatsApp/SMS provider choice and the DPDP stance) and
 dialler campaigns (needs telephony, which is not in the approved stack). 4B remains stopped until you approve
 §6.5.
+
+## 9. Update, 2026-11-02: follow-up messages and dialler campaigns (4D)
+
+The two 4D surfaces that §8 left open are now built, with the boundaries stated rather than papered over.
+
+**Follow-up messages** (`follow_up_messages`, migration `0015`, RLS in `0016`).
+
+- `POST /api/v1/follow-ups` sends **email only**, through the same mail transport as invitations and resets.
+  WhatsApp and SMS are refused with `503 PROVIDER_NOT_CONFIGURED` before anything is written; they are shown
+  disabled in the composer rather than pretending to send. Sending requires `follow_ups.send` (owner, admin,
+  manager, team lead and agent) and is throttled to 20 per minute.
+- The recipient is always the address stored on the lead — the request carries only subject and body, so the
+  endpoint cannot be used as an open relay to an arbitrary address. The lead must be inside the caller's lead
+  scope and not archived; a lead without an email is a `422`, not a silent no-op.
+- The transport answer is recorded honestly: `sent` with a provider reference, or `failed` with the error code,
+  in both cases with the same message body. A duplicate send is a new message row, and every attempt lands on
+  the lead timeline and the audit trail (`follow_up.sent` / `follow_up.failed`) with neither the address nor the
+  body in the audit summary. Messages follow `data_retention_policies.message_days` (730 by default) through the
+  `SECURITY DEFINER` sweep in `0016`, so the same retention job that handles calls can remove them.
+- Web: a composer on the lead detail page (channel select, subject, 2,000-character body, per-lead history with
+  sent/failed state) and an `/app/follow-ups` outbox with channel filter, delivery counts and pagination. Both
+  are gated by lead-view permissions; the composer is hidden for archived leads.
+
+**Dialler campaigns** (`dialler_campaigns`, `campaign_agents`, `campaign_leads`).
+
+- `GET/POST /api/v1/campaigns`, `GET /campaigns/:id`, `POST /campaigns/:id/action`, all requiring
+  `campaigns.manage` (owner, admin, manager). A campaign is a saved audience: pipeline stage, source, priority,
+  a ceiling of 1–500 leads, and the agents who will work it.
+- **Start distributes once**, inside the creating transaction. `round_robin` assigns candidates in priority order
+  across the selected members; `keep_owner` leaves a lead with its current owner when that owner is still an
+  active member and round-robins the rest. Assignments set `next_follow_up_at` when it was empty so the leads
+  appear in My Day immediately. `pause`, `resume` and `complete` are guarded transitions — an illegal move is a
+  `409 INVALID_STATE`, and an audience with no matching open leads is a `422 NO_MATCHING_LEADS`.
+- Every transition is audited (`campaign.started` with the assigned count, then `campaign.paused` /
+  `campaign.resumed` / `campaign.completed`). Per-agent call, connect and assignment counts are read from the
+  real `calls` rows, not maintained counters, so the board cannot drift from the call log.
+- Web: `/app/campaigns` creates campaigns (with a one-shot confirmation before Start, because it reassigns
+  leads), shows status, progress and metrics, and expands to the assigned leads with owner and last outcome.
+  The nav entry only appears for roles holding `campaigns.manage`.
+- **What this is not:** there is no predictive dialling, no SIP/PSTN bridge and no inbound-message ingestion.
+  The agent still dials from the Android app; the campaign decides _who_ and _when_, not _how the call is placed_.
+
+**Tests.** `apps/api/test/follow-ups-campaigns.spec.ts` (7 tests) covers the sent email plus timeline and audit,
+the disabled-channel and missing-address refusals, outbox and send scoping to the caller's leads, the agent 403
+and audience validation, a round-robin start with measured call metrics, keep-owner behaviour, and another
+workspace seeing neither campaigns nor messages.
+
+## 10. Update, 2026-11-02: call intelligence behind a provider seam (4B)
+
+The schema, permissions, API and screens for transcripts, summaries and QA scorecards exist. **No audio is
+processed in this build.** The only provider that can be selected is a stub, it says so in every transcript it
+writes, and production refuses to boot with it enabled.
+
+- **Schema** (`0017`, RLS in `0018`): `call_transcripts`, `call_insights` and `qa_reviews`, each unique per
+  organization and call, each with a composite foreign key to `calls(organization_id, id)` so a row can never
+  point at another tenant's call. Transcript length is bounded at 50,000 characters, summaries at 2,000,
+  QA notes at 4,000, and the QA score is 0–100. All three are `ENABLE` + `FORCE` RLS with the same
+  `app_current_org_id()` policy as every other tenant table, granted only to `vaani_app`.
+- **Provider seam** (`apps/api/src/insights/call-ai.provider.ts`): `CALL_AI_PROVIDER=none` is the default and
+  makes analysis return `503 PROVIDER_NOT_CONFIGURED` with a message naming the variable. `stub` produces a
+  transcript beginning `[Demo transcript — no audio was processed]`, a summary derived from the recorded
+  outcome/disposition/notes, no score, and the provider name `stub`. The stub declares
+  `requiresRecording: false`; a future real provider can declare `true`, and the service then refuses (`422
+RECORDING_REQUIRED`) when the call has no recording, instead of sending nothing and pretending. Any provider
+  exception is mapped to a fixed `502` — the provider's own message never reaches the client.
+- **Permissions:** `calls.analyse` is granted to owner, admin, manager, team lead and `qa_reviewer`. The
+  migration also gives already-provisioned `qa_reviewer` roles `calls.view.all` and `recordings.listen`, which
+  the shared matrix now declares as well, so a QA reviewer can read any call in the organization without being
+  made a manager.
+- **Endpoints:** `GET /calls/:id/intelligence` (any call-view permission; `404` outside the caller's call
+  scope), `POST /calls/:id/analyse` (`calls.analyse`, throttled 10 per minute, HTTP 200), and
+  `PUT /calls/:id/qa` (`qa.review`, schema-validated). Analysis reads the call and its recording metadata in a
+  tenant transaction, calls the provider **outside** that transaction, then upserts one transcript and one
+  insight per call. Re-analysing replaces the text but leaves an existing QA review untouched — a human score
+  is never overwritten by a machine run.
+- **QA rubric:** exactly six fixed items (greeting, needs, accuracy, consent, next step, etiquette) so scores
+  compare across reviewers; the schema rejects duplicates or a partial list, and the API stores the reviewer's
+  user id and display name. Audit rows carry `call.analysed` (provider only) and `qa.reviewed` (score only);
+  transcripts and notes deliberately never enter the audit log.
+- **Web:** the lead detail page gains a call-intelligence panel listing the lead's recent calls. It shows the
+  demo banner when the provider is the stub, hides **Analyse** unless the user holds `calls.analyse` and a
+  provider is configured, renders summary, sentiment, suggested disposition and score, collapses the transcript,
+  and offers the six-item QA form to `qa.review` holders (read-only for everyone else).
+- **Tests.** `apps/api/test/call-intelligence.spec.ts` (7 tests) proves the unconfigured 503, the production
+  stub refusal at config load, the full demo analysis plus exactly one audit row that does not contain the call
+  notes, permission refusals and cross-tenant 404s, a QA review with a failed consent item, the partial-checklist
+  422, re-analysis preserving the QA row with one row per table, and the unknown-call 404.
+- **Still needed before this does anything real:** your provider and DPDP decision (§6.5). Until then the
+  feature is visible, permissioned, tenant-safe and inert by design — which is the only honest state to ship a
+  compliance-sensitive pipeline in.
+
+`npm run verify` exits 0 at **191 tests** (49 shared / 33 database RLS / 109 API), with the typecheck, build and
+licence gate green, and the web build emits 37 routes including `/app/follow-ups` and `/app/campaigns`.
+A **structural** walkthrough of the two new screens was run against the production build as a temporary owner
+of Meridian Realty: the nav entries appear for the right roles, `/app/follow-ups` renders its empty state and
+channel filter, the campaign form loads the real pipeline stages, sources and active members, and a draft
+campaign was created through the form and deleted afterwards; the console was clean apart from the expected
+`401` on the unauthenticated `/auth/me` probe. The temporary account was disabled and its sessions removed.
+As in §3.1, this is not a pixel check — the in-app browser still refuses screenshots at a desktop width — so
+the visual pass of these pages remains outstanding.

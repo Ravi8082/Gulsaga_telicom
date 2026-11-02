@@ -18,6 +18,10 @@ export type ErrorCode =
   | 'ALREADY_MEMBER'
   | 'CONSENT_REQUIRED'
   | 'PAYLOAD_TOO_LARGE'
+  | 'INVALID_STATE'
+  | 'NO_MATCHING_LEADS'
+  | 'PROVIDER_NOT_CONFIGURED'
+  | 'RECORDING_REQUIRED'
   | 'INTERNAL';
 
 export class AppError extends Error {

@@ -46,6 +46,7 @@ export interface AppConfig {
   fcmProjectId: string | null;
   fcmClientEmail: string | null;
   fcmPrivateKey: string | null;
+  callAiProvider: 'none' | 'stub';
 }
 
 const bool = z.enum(['true', 'false']).transform((value) => value === 'true');
@@ -96,6 +97,7 @@ const schema = z.object({
   FCM_PROJECT_ID: z.string().optional().default(''),
   FCM_CLIENT_EMAIL: z.string().optional().default(''),
   FCM_PRIVATE_KEY: z.string().optional().default(''),
+  CALL_AI_PROVIDER: z.enum(['none', 'stub']).default('none'),
 });
 
 export function findRepoRoot(start: string): string {
@@ -142,6 +144,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (value.MAIL_TRANSPORT !== 'smtp') {
       throw new Error(
         'MAIL_TRANSPORT must be smtp in production; the file transport writes invitations and password resets to disk and nobody receives them',
+      );
+    }
+    if (value.CALL_AI_PROVIDER === 'stub') {
+      throw new Error(
+        'CALL_AI_PROVIDER=stub is a demo provider that never processes audio; configure a real provider before running in production',
       );
     }
   }
@@ -225,6 +232,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     fcmProjectId: fcmConfigured ? value.FCM_PROJECT_ID : null,
     fcmClientEmail: fcmConfigured ? value.FCM_CLIENT_EMAIL : null,
     fcmPrivateKey: fcmConfigured ? value.FCM_PRIVATE_KEY.replace(/\\n/g, '\n') : null,
+    callAiProvider: value.CALL_AI_PROVIDER,
   };
 }
 

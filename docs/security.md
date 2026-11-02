@@ -415,10 +415,21 @@ Gaps in this slice:
 12. Webhook endpoint secrets are plaintext in Postgres and cannot be rotated without deleting the endpoint.
 13. **Android is emulator-verified only.** No physical handset, SIM, dual-SIM chooser or OEM background
     policy has been exercised. WorkManager may be killed by battery optimisation on real devices.
-14. **No recording notice or retention policy.** Consented uploads are evidence of a click, not of lawful
-    notice to the other party; recordings never expire automatically.
+14. **No recording notice.** Consented uploads are evidence of a click, not of lawful notice to the other
+    party. A sweep exists (`recording_days`, default 90) but only runs when scheduled (`npm run
+recordings:retention` or the BullMQ job with `REDIS_URL`).
 15. **Local-disk recordings** are unencrypted at the volume level and tied to one API replica.
 16. **Push is not configured**, so the device-token path is storage-only until a Firebase project exists.
 17. Call-log sync relies on the agent granting `READ_CALL_LOG`; if it is denied the app reports the gap but
     the CRM still receives manual wrap-ups. There is no in-app explanation flow for the permission beyond
     the system dialog.
+18. **Follow-up bodies are PII at rest.** `follow_up_messages` stores the recipient address and the full
+    message so the outbox can show what was sent. Retention follows `message_days` (default 730) through the
+    same sweep, which must be scheduled to take effect. The audit log stores neither address nor body.
+19. **Transcription is not enabled.** `CALL_AI_PROVIDER` defaults to `none` and the only alternative in this
+    tree is the demo stub, which writes a labelled sample transcript without reading any audio. Nothing
+    leaves the deployment. When a real provider is added, sending customer audio to it becomes a DPDP
+    decision and needs a data-processing agreement before it is switched on.
+20. **Human QA scores are not identity-proof.** `qa_reviews` records the signed-in reviewer; it cannot stop
+    one reviewer from scoring their own call if the role matrix allows them to view it. Restrict `qa.review`
+    to dedicated reviewers if that matters.

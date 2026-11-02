@@ -5,12 +5,17 @@ import type {
   ActivityKind,
   CallDirection,
   CallRecordingStatus,
+  CallSentiment,
   CallSource,
+  CampaignAssignmentMode,
+  CampaignStatus,
+  FollowUpChannel,
   LeadOutcome,
   LeadPriority,
   LeadSourceKey,
   LeadStatus,
   Locale,
+  QaChecklistKey,
   StageCategory,
 } from './constants';
 import type { Permission, SystemRole } from './permissions';
@@ -445,5 +450,122 @@ export interface ApiErrorBody {
     message: string;
     details?: Record<string, string[]>;
     requestId?: string;
+  };
+}
+
+// ------------------------------------------------------------------- Phase 4D
+export interface FollowUpMessageRow {
+  id: string;
+  leadId: string;
+  leadName: string;
+  channel: FollowUpChannel;
+  status: 'sent' | 'failed';
+  recipient: string;
+  subject: string | null;
+  body: string;
+  provider: string;
+  errorCode: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  sentByName: string | null;
+}
+
+export interface CampaignAgentRow {
+  userId: string;
+  fullName: string;
+}
+
+export interface CampaignMetrics {
+  assigned: number;
+  /** Leads with at least one call placed after the campaign assigned them. */
+  called: number;
+  connected: number;
+  /** assigned − called. */
+  remaining: number;
+}
+
+export interface CampaignRow {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  assignmentMode: CampaignAssignmentMode;
+  stageId: string | null;
+  stageName: string | null;
+  source: LeadSourceKey | null;
+  priority: LeadPriority | null;
+  maxLeads: number;
+  agents: CampaignAgentRow[];
+  metrics: CampaignMetrics;
+  createdByName: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface CampaignLeadRow {
+  leadId: string;
+  name: string;
+  phoneE164: string;
+  stageName: string;
+  assignedUserId: string | null;
+  assignedUserName: string | null;
+  assignedAt: string;
+  lastCallOutcome: LeadOutcome | null;
+  lastCallAt: string | null;
+}
+
+export interface CampaignDetail extends CampaignRow {
+  leads: CampaignLeadRow[];
+}
+
+// ------------------------------------------------------------------- Phase 4B
+export interface CallTranscriptRow {
+  callId: string;
+  provider: string;
+  language: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CallInsightRow {
+  callId: string;
+  provider: string;
+  model: string;
+  summary: string;
+  suggestedDisposition: string | null;
+  sentiment: CallSentiment;
+  score: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QaChecklistResult {
+  key: QaChecklistKey;
+  met: boolean;
+}
+
+export interface QaReviewRow {
+  callId: string;
+  reviewerUserId: string;
+  reviewerName: string;
+  score: number;
+  checklist: QaChecklistResult[];
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CallIntelligence {
+  callId: string;
+  transcript: CallTranscriptRow | null;
+  insight: CallInsightRow | null;
+  qaReview: QaReviewRow | null;
+  analysis: {
+    /** False when the deployment has no provider configured; nothing can be generated. */
+    configured: boolean;
+    provider: string | null;
+    /** True for the clearly-labelled demo provider, which never touches audio. */
+    demo: boolean;
   };
 }

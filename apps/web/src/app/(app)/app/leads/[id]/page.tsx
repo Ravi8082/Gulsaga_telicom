@@ -28,6 +28,8 @@ import {
   type PipelineStageRow,
 } from '@vaani/shared';
 import { Panel } from '@/components/app/panel';
+import { CallIntelligencePanel } from '@/components/app/call-intelligence-panel';
+import { FollowUpComposer } from '@/components/app/follow-up-composer';
 import { StatusPill, PriorityPill } from '@/components/app/lead-pills';
 import { StateDenied, StateError, StateLoading } from '@/components/app/state';
 import { ApiError } from '@/lib/api';
@@ -138,6 +140,8 @@ export default function LeadDetailPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="space-y-6">
           {isArchived ? null : <LogActivityForm lead={data} />}
+          <CallIntelligencePanel lead={data} />
+          {isArchived ? null : <FollowUpComposer lead={data} />}
           <Timeline lead={data} />
         </div>
 
