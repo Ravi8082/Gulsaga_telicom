@@ -267,10 +267,10 @@ async function seed(): Promise<void> {
     [HOOK_A, HOOK_B, ORG_A, ORG_B, U_A, U_B],
   );
   await admin.query(
-    `INSERT INTO webhook_deliveries (id, organization_id, endpoint_id, event_type, payload, status_code) VALUES
-       ($1, $3, $5, 'lead.created', '{"lead":"a"}'::jsonb, 200),
-       ($2, $4, $6, 'lead.created', '{"lead":"b"}'::jsonb, 200)`,
-    [DELIVERY_A, DELIVERY_B, ORG_A, ORG_B, HOOK_A, HOOK_B],
+    `INSERT INTO webhook_deliveries (id, organization_id, endpoint_id, lead_id, event_type, payload, status_code) VALUES
+       ($1, $3, $5, $7, 'lead.created', '{"lead":"a"}'::jsonb, 200),
+       ($2, $4, $6, $8, 'lead.created', '{"lead":"b"}'::jsonb, 200)`,
+    [DELIVERY_A, DELIVERY_B, ORG_A, ORG_B, HOOK_A, HOOK_B, LEAD_A, LEAD_B],
   );
   await admin.query(
     `INSERT INTO calls (
@@ -773,12 +773,28 @@ describe('Phase 2 append-only grants', () => {
     expect(own).toEqual({ deleted: 1, activities: 0 });
   });
 
-  it('webhook_deliveries rejects UPDATE and DELETE', async () => {
-    const update = await denied('UPDATE webhook_deliveries SET status_code = 500 WHERE id = $1', [
-      DELIVERY_A,
-    ]);
-    expect(update).toMatchObject({ code: '42501' });
+  it('webhook_deliveries may be redacted by its own workspace and by no other', async () => {
+    const own = await withTenant(ORG_A, U_A, async (c) => {
+      const r = await c.query(
+        `UPDATE webhook_deliveries
+         SET payload = jsonb_build_object('redactedAt', now(), 'redactedBecause', 'data.erasure_completed')
+         WHERE id = $1 AND NOT payload ? 'redactedAt' RETURNING id`,
+        [DELIVERY_A],
+      );
+      return r.rowCount ?? -1;
+    });
+    expect(own).toBe(1);
 
+    const cross = await withTenant(ORG_B, U_B, async (c) => {
+      const r = await c.query(
+        'UPDATE webhook_deliveries SET payload = $2::jsonb WHERE id = $1 RETURNING id',
+        [DELIVERY_A, '{}'],
+      );
+      return r.rowCount ?? -1;
+    });
+    expect(cross).toBe(0);
+
+    // The log is still append-only for everything else: no workspace may delete an attempt.
     const del = await denied('DELETE FROM webhook_deliveries WHERE id = $1', [DELIVERY_A]);
     expect(del).toMatchObject({ code: '42501' });
   });
@@ -1150,12 +1166,13 @@ describe('Phase 5 API key resolver (SECURITY DEFINER, 0021)', () => {
   });
 });
 
-describe('Phase 5 webhook outbox claim (SECURITY DEFINER, 0023)', () => {
+describe('Phase 5 webhook outbox claim (SECURITY DEFINER, 0023 + 0024)', () => {
   interface ClaimedRow extends QueryResultRow {
     id: string;
     organization_id: string;
     url: string;
     event_type: string;
+    lead_id: string | null;
     attempt: number;
   }
 
@@ -1173,6 +1190,13 @@ describe('Phase 5 webhook outbox claim (SECURITY DEFINER, 0023)', () => {
     const claimed = await claim(10, 120);
     expect(claimed.map((row) => row.id).sort()).toEqual([OUTBOX_A, OUTBOX_B].sort());
     expect(claimed.every((row) => row.attempt === 1)).toBe(true);
+    // The lead travels with the event, so the attempt log it produces can be redacted later.
+    expect(claimed.map((row) => [row.id, row.lead_id])).toEqual(
+      [
+        [OUTBOX_A, LEAD_A],
+        [OUTBOX_B, LEAD_B],
+      ].sort(),
+    );
 
     // The same drain cannot take the row twice while its lease is held.
     const again = await withTenant(null, null, async (c) => {

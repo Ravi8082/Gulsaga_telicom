@@ -101,7 +101,8 @@ The role matrix lives in one place
 
 Seven functions run `SECURITY DEFINER` and therefore outside RLS: `auth_list_user_organizations` (0008), the
 three retention sweeps (0014, 0016, 0019), `auth_resolve_api_key` + `auth_touch_api_key` (0021) and
-`webhook_outbox_claim` (0023). Each is revoked from PUBLIC and granted only to `vaani_app`, and each carries
+`webhook_outbox_claim` (0023, re-created by 0024 to hand `lead_id` back with the event). Each is revoked from
+PUBLIC and granted only to `vaani_app`, and each carries
 its own filter — the membership join, the policy window, the revocation/expiry check, the lease. A change to
 any of them is a security change; the full table is in
 [architecture.md §3](architecture.md#the-exceptions-secu…ions).
@@ -460,14 +461,17 @@ the database.
   (`409 ALREADY_DECIDED`) because the row is locked `FOR UPDATE` first.
 - Approval deletes the lead inside one tenant transaction, so the FK cascades remove activities, calls,
   transcripts, insights, QA reviews, follow-ups, tasks and campaign links together; queued webhook events for
-  that lead are deleted in the same transaction, and the recording files are removed from the storage driver
-  only after the commit, because a file delete cannot be rolled back.
+  that lead are deleted in the same transaction, the payloads of the webhook **attempts already logged** for
+  it are replaced with a redaction marker (the attempt, status code and timestamps stay, so the workspace can
+  still prove it told a receiver), and the recording files are removed from the storage driver only after the
+  commit, because a file delete cannot be rolled back.
 - `data_erasure_requests` keeps the decision after the person is gone: `lead_id` has no FK, and
   `lead_name` is nulled on completion while the reason and the approver stay. That is the evidence a
   grievance response needs; it is also why the queue view is owner-only.
-- What is **not** erased is stated plainly: `audit_logs` entries and delivered `webhook_deliveries` payloads
-  that mention the lead remain, and any copy already handed to a webhook receiver or exported to a client is
-  outside this system's reach.
+- What is **not** erased is stated plainly: `audit_logs` entries about the lead stay (they name the actor,
+  the action and counts, not the customer's phone), and any copy already handed to a webhook receiver or
+  exported to a client is outside this system's reach. Since 0024 the local delivery log no longer counts as
+  one of those copies: `webhook_deliveries.payload` is redacted for an erased lead.
 
 Gaps in this slice:
 
@@ -539,7 +543,10 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
     but contains customer names, phones, emails, notes, call wrap-ups, transcripts and the audit log, as an
     unencrypted `.json` download. Whoever triggers it must treat the file with the same care as a database
     dump; the action is audited with the row count.
-23. **Erasure is not a full redaction.** Approval deletes the lead and its child rows and cancels queued
-    webhook events, but `audit_logs` entries, delivered `webhook_deliveries` payloads and any export or copy
-    already handed to a receiver remain — by design, because the record of the erasure has to survive. A
-    data-subject response therefore needs the export plus a statement of what left the system.
+23. **Erasure redacts, it does not everywhere delete.** Approval deletes the lead and its child rows, cancels
+    queued webhook events and replaces the payload of every webhook attempt logged for that lead with a
+    marker. What survives is deliberate: `audit_logs` (counts and the actor, not the customer's details),
+    the erasure request row, and the attempt rows with their status codes and timestamps — the record of the
+    erasure has to outlive the person. Anything that already **left** the system stays out there: a receiver
+    that was sent the lead keeps its copy, and so does any `.json` export someone downloaded. A data-subject
+    response therefore needs the export plus a statement of what left the system.

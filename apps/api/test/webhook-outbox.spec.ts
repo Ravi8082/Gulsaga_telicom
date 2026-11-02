@@ -144,12 +144,22 @@ describe('phase 5D: durable webhook delivery', () => {
     );
 
     expect(await rowFor(lead.id)).toBeUndefined();
-    const logged = await adminQuery<{ attempt: number; status_code: number | null; error: string }>(
-      `SELECT attempt, status_code, error FROM webhook_deliveries
+    const logged = await adminQuery<{
+      attempt: number;
+      status_code: number | null;
+      error: string;
+      lead_id: string;
+    }>(
+      `SELECT attempt, status_code, error, lead_id FROM webhook_deliveries
        WHERE organization_id = $1 AND endpoint_id = $2 ORDER BY created_at DESC LIMIT 1`,
       [owner.org.id, endpoint.id],
     );
-    expect(logged[0]).toMatchObject({ attempt: 1, status_code: 200, error: null });
+    expect(logged[0]).toMatchObject({
+      attempt: 1,
+      status_code: 200,
+      error: null,
+      lead_id: lead.id,
+    });
 
     const refreshed = await owner.agent.get('/api/v1/webhooks');
     const rows = refreshed.body as WebhookEndpointRow[];
@@ -325,6 +335,83 @@ describe('phase 5D: durable webhook delivery', () => {
       [owner.org.id],
     );
     expect(audited[0]?.metadata.queuedEventsCancelled).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps the attempt record but redacts a logged payload once the lead is erased', async () => {
+    const lead = await createLead('Redacted Ranganathan', '9876505110');
+
+    receiver = 'reject';
+    expect(await outbox.drainOnce()).toMatchObject({ claimed: 1, retrying: 1 });
+    await makeDue();
+    receiver = 'accept';
+    expect(await outbox.drainOnce()).toMatchObject({ claimed: 1, delivered: 1 });
+
+    const deliveries = async () =>
+      adminQuery<{
+        id: string;
+        attempt: number;
+        status_code: number | null;
+        error: string | null;
+        payload: Record<string, unknown>;
+      }>(
+        `SELECT id, attempt, status_code, error, payload FROM webhook_deliveries
+         WHERE organization_id = $1 AND lead_id = $2 ORDER BY attempt`,
+        [owner.org.id, lead.id],
+      );
+
+    const before = await deliveries();
+    expect(before.map((row) => [row.attempt, row.status_code, row.error])).toEqual([
+      [1, 500, 'HTTP 500'],
+      [2, 200, null],
+    ]);
+    expect(JSON.stringify(before[0]?.payload)).toContain('Redacted Ranganathan');
+
+    const raised = await mutate(owner.agent, '/api/v1/data/erasure-requests').send({
+      leadId: lead.id,
+      reason: 'The customer asked to be forgotten, after the events had already been sent.',
+    });
+    expect(raised.status).toBe(201);
+
+    const approved = await mutate(
+      owner.agent,
+      `/api/v1/data/erasure-requests/${(raised.body as ErasureRequestRow).id}/approve`,
+    );
+    expect(approved.status).toBe(200);
+
+    const after = await deliveries();
+    expect(after).toHaveLength(2);
+    expect(after.map((row) => row.id).sort()).toEqual(before.map((row) => row.id).sort());
+
+    // Same rows, same attempt facts, no copy of the person left inside them.
+    expect(after.map((row) => [row.attempt, row.status_code, row.error])).toEqual([
+      [1, 500, 'HTTP 500'],
+      [2, 200, null],
+    ]);
+    const kept = JSON.stringify(after.map((row) => row.payload));
+    expect(kept).not.toContain('Redacted Ranganathan');
+    expect(kept).not.toContain('9876505110');
+    expect(after[0]?.payload).toMatchObject({
+      redactedBecause: 'data.erasure_completed',
+      leadId: lead.id,
+      eventType: 'lead.created',
+    });
+    expect(Date.parse(String(after[0]?.payload.redactedAt ?? ''))).not.toBeNaN();
+
+    const audited = await adminQuery<{ metadata: { deliveryLogsRedacted?: number } }>(
+      `SELECT metadata FROM audit_logs WHERE organization_id = $1
+       AND action = 'data.erasure_completed' ORDER BY created_at DESC LIMIT 1`,
+      [owner.org.id],
+    );
+    expect(audited[0]?.metadata.deliveryLogsRedacted).toBe(2);
+
+    // Rows already carrying a marker are left alone, so a repeated erasure cannot
+    // rewrite history or double-count the redaction.
+    const stillOpen = await adminQuery<{ id: string }>(
+      `SELECT id FROM webhook_deliveries
+       WHERE organization_id = $1 AND lead_id = $2 AND NOT payload ? 'redactedAt'`,
+      [owner.org.id, lead.id],
+    );
+    expect(stillOpen).toEqual([]);
   });
 
   it('keeps the queue inside its workspace and away from API keys', async () => {

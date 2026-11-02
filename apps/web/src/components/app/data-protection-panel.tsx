@@ -164,7 +164,9 @@ function RequestRow({
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
             <span>
               This permanently deletes the lead, its calls, recordings, messages, transcripts and
-              tasks. It cannot be undone and the audit log keeps only the counts.
+              tasks. It cannot be undone and the audit log keeps only the counts. Webhook deliveries
+              already sent to your own receivers stay on record, but their content is replaced with
+              a redaction marker.
             </span>
           </p>
           <div className="mt-3 flex flex-wrap gap-2">

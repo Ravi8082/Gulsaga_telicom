@@ -16,25 +16,31 @@ is re-run against PostgreSQL 16 in GitHub Actions after the commit; the CI numbe
 once that run finishes (§7).
 
 ```
-npm run verify                exit 0   →  typecheck + 236 tests + build + licence gate
+npm run verify                exit 0   →  typecheck + 237 tests + build + licence gate
   typecheck                   exit 0   →  all four workspaces
-  npm test                    exit 0   →  236 tests (49 shared / 51 db-RLS / 136 api)
+  npm test                    exit 0   →  237 tests (49 shared / 51 db-RLS / 137 api)
   build                       exit 0   →  shared + api dist + web (40 routes)
   license:check               exit 0   →  675 packages, approved exceptions only
 ```
 
-Phase 5 added **26 API tests** (4 new suites), **18 PostgreSQL RLS/definer cases** (51 total, up from 33) and
-**4 new migrations** (0020–0023, 37 tables, 31 of them FORCE-RLS). No shared-workspace test was added: the new
+Phase 5 added **27 API tests** (4 new suites), **18 PostgreSQL RLS/definer cases** (51 total, up from 33) and
+**5 new migrations** (0020–0024, 37 tables, 31 of them FORCE-RLS). No shared-workspace test was added: the new
 scope→permission mapping is covered by API behaviour tests, not by a unit test in `@vaani/shared` (§3.6).
+
+0024 was not in the original Phase 5 plan. It closed a right-to-erasure gap found during the 5C browser
+walkthrough: `webhook_deliveries` kept the full event body — including a lead's name and phone number — after
+that lead had been erased. You chose **"keep the row, scrub the payload"**, so the attempt record survives with
+its id, attempt number, status code and error, and only the personal content is replaced by a redaction marker
+(§2.3, §2.5).
 
 ## 1. Phase 5 scope, item by item
 
-| Item                                          | Delivered where                                                                                                                                   | Verified by                                                      |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| 5A Tasks and reminders as first-class records | `0020_tasks.sql`, `apps/api/src/tasks/`, `apps/web/src/app/(app)/app/tasks/`, `components/app/lead-tasks.tsx`, My Day task card                   | `tasks.spec.ts` (6), `rls.spec.ts` Phase 5 blocks                |
-| 5B Tenant API keys                            | `0021_api_keys.sql`, `apps/api/src/api-keys/`, bearer path in `auth/auth.service.ts`, `common/decorators.ts`, `components/app/api-keys-panel.tsx` | `api-keys.spec.ts` (5), `rls.spec.ts` resolver cases (6)         |
-| 5C Data export + right-to-erasure             | `0022_data_erasure_requests.sql`, `apps/api/src/data/`, `components/app/data-protection-panel.tsx`, `erasure-request-form.tsx`                    | `data-protection.spec.ts` (6), `rls.spec.ts` erasure/grant cases |
-| 5D Durable webhook delivery                   | `0023_webhook_outbox.sql`, `webhooks/webhook-outbox.service.ts`, `queue/webhook.queue.ts`, outbox routes in `webhooks.controller.ts`              | `webhook-outbox.spec.ts` (9), `rls.spec.ts` claim cases (6)      |
+| Item                                          | Delivered where                                                                                                                                                   | Verified by                                                      |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 5A Tasks and reminders as first-class records | `0020_tasks.sql`, `apps/api/src/tasks/`, `apps/web/src/app/(app)/app/tasks/`, `components/app/lead-tasks.tsx`, My Day task card                                   | `tasks.spec.ts` (6), `rls.spec.ts` Phase 5 blocks                |
+| 5B Tenant API keys                            | `0021_api_keys.sql`, `apps/api/src/api-keys/`, bearer path in `auth/auth.service.ts`, `common/decorators.ts`, `components/app/api-keys-panel.tsx`                 | `api-keys.spec.ts` (5), `rls.spec.ts` resolver cases (6)         |
+| 5C Data export + right-to-erasure             | `0022_data_erasure_requests.sql`, `0024_delivery_log_redaction.sql`, `apps/api/src/data/`, `components/app/data-protection-panel.tsx`, `erasure-request-form.tsx` | `data-protection.spec.ts` (6), `rls.spec.ts` erasure/grant cases |
+| 5D Durable webhook delivery                   | `0023_webhook_outbox.sql`, `webhooks/webhook-outbox.service.ts`, `queue/webhook.queue.ts`, outbox routes in `webhooks.controller.ts`                              | `webhook-outbox.spec.ts` (10), `rls.spec.ts` claim cases (6)     |
 
 ## 2. Implemented **and** tested
 
@@ -114,9 +120,46 @@ credentials` and `refuses the export to a caller without data.export`.
 - `data_erasure_requests` has `SELECT, INSERT, UPDATE` and **no DELETE** — a decided request is the evidence
   that the decision happened.
 - Approval also calls `outbox.cancelForLead(...)`, so an erased lead cannot still leave the building through a
-  queued webhook event (`refuses to let an erased lead leave through the queue`).
+  queued webhook event (`refuses to let an erased lead leave through the queue`), and
+  `outbox.redactForLead(...)`, so the attempts already logged for that lead lose their body (§2.5). Both counts
+  land in the audit metadata: `queuedEventsCancelled` and `deliveryLogsRedacted`.
 - Web: Settings → Data protection panel (download export, erasure queue with approve/reject and a decision
   note), gated on `data.export`, with the decision buttons appearing only for `data.delete`.
+- **Walked through in the browser, both branches.** As the owner, in the Data protection panel: raised a request
+  on a real lead and approved it — the lead, its activity timeline, its calls and its queued outbox row were gone
+  afterwards, and the request row stayed with `lead_name` nulled. Raised a second request and rejected it with a
+  decision note — that lead stayed untouched. Downloaded the workspace export (22 sections; 17 lead rows,
+  `meta.truncated` empty). `audit_logs` holds `data.erasure_requested`, `data.erasure_completed`,
+  `data.erasure_rejected` and `data.exported` for exactly those actions. That pass is what found the gap fixed
+  by 0024.
+
+### 2.5 0024 — the delivery log honours an erasure
+
+`webhook_deliveries` is the attempt log: one row per delivery attempt, with the request body it sent. The body
+is the webhook payload, and the payload contains the lead — name, phone, stage. Erasing the lead left those rows
+behind with the customer's data still legible in them. That is now closed:
+
+- `0024_delivery_log_redaction.sql` adds `webhook_deliveries.lead_id`, backfills it from `payload → data → lead → id`
+  for rows that were written before the column existed, and indexes it per workspace. `lead_id` has **no foreign
+  key**, for the same reason as in 0023: the log must outlive the lead it describes rather than cascade away and
+  take the evidence with it.
+- `webhook_outbox_claim` is re-created to hand `lead_id` back with the claimed row, so every attempt written from
+  now on is attributable without parsing JSON, and the drain keeps one insert statement.
+- On approval, `redactForLead` replaces the payload with
+  `{redactedAt, redactedBecause: 'data.erasure_completed', leadId, eventType}` — the row, its attempt number, its
+  status code and its error stay. The update is `NOT payload ? 'redactedAt'`-guarded, so re-running an erasure
+  changes nothing (asserted: after the first redaction, zero un-redacted rows remain for the lead).
+- 0024 also redacts **retroactively**: any logged row whose `lead_id` no longer resolves to a lead is scrubbed by
+  the migration itself. Verified on the local database, where two leftover dev rows still held
+  `Outbox Drain Lead` and `+919876500088` before the migration and carried only the marker after it.
+- The RLS contract changes in one place and is tested there: `webhook_deliveries` gains a
+  `deliveries_update` policy plus `GRANT UPDATE`, confined to the row's own workspace.
+  `webhook_deliveries may be redacted by its own workspace and by no other` proves the three cases — own-org
+  update affects 1 row, cross-org update affects 0, `DELETE` is still refused with `42501`.
+- `docs/architecture.md` and `docs/security.md` are updated, including risk 23, which now reads
+  **"Erasure redacts, it does not everywhere delete."** The panel text says the same thing to the operator.
+- What this does **not** do: it cannot recall a payload already delivered to a receiver. A third party that
+  accepted `lead.created` yesterday still has the phone number (§5).
 
 ### 2.4 5D — durable webhook delivery
 
@@ -153,14 +196,23 @@ credentials` and `refuses the export to a caller without data.export`.
   the events.
 - What is stored per failure is a bounded `HTTP <status>` or the exception **class name**, never a response
   body and never the URL (`reasonOf`), because a fetch rejection message can contain the endpoint address.
-  `webhook_deliveries` stays the append-only attempt log; delivered rows are deleted from the outbox.
+  `webhook_deliveries` stays the attempt log — rows are added, never deleted (§2.5); delivered rows are deleted
+  from the outbox, which is a queue and not a record.
+- Observed live against the real 15-second in-process drain: an endpoint pointing at
+  `https://vaani-hooks.invalid/...` went `pending → retrying` with `attempts = 1`, `last_error = TypeError` and a
+  next attempt 30 seconds out, exactly as the backoff says. No third-party receiver was used, so an actual 200
+  response is still only proven by tests that stub one (§3.1).
 
 ## 3. Implemented but **not** verified in this session
 
-1. **No browser pass of the new screens.** `/app/tasks`, the lead-page task block, the My Day task card, the API
-   keys panel and the Data protection panel build, type-check and are exercised through TanStack Query against
-   the real API in code, but nobody has clicked them in a browser at desktop width. This is the same gap that
-   blocked 4A-8, and it needs the Browser panel open. **Do not treat 5A/5C as visually accepted.**
+1. **The 5C flows work in a browser; the 5A/5B screens do not yet have a visual sign-off.** This session drove
+   the Data protection panel end-to-end through the real web app against the real API — export, raise, approve,
+   raise, reject — and read the resulting rows back in SQL. That is a functional pass, not the visual one: the
+   Browser panel here reports `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`, so nothing was measured at desktop width,
+   and the export is a blob download, which freezes the automation surface until it is dismissed. `/app/tasks`,
+   the lead-page task block, the My Day card and the API keys panel were reloaded and render, but nobody has
+   reviewed their spacing or hierarchy. **Do not treat 5A/5B as visually accepted**, and 4A-8 stays open for the
+   same reason.
 2. **Redis-backed drain untested against a real Redis.** Local runs use the timer path; the BullMQ scheduler
    code is shared with the retention queue and is unit-tested for `status()` selection only. The CI gate has no
    Redis service, so "two replicas with BullMQ" is asserted by `SKIP LOCKED` semantics in SQL, not observed in
@@ -209,16 +261,17 @@ so that a delivered event can leave the queue.
   a long-lived bearer credential until someone revokes it — see `docs/security.md` risk 21.
 - **Tasks are web + API only.** Android has no task list, no task reminder notification, and WorkManager does
   not know tasks exist. Signing in on a handset changes nothing in Phase 5.
-- **Erasure is not full redaction.** Audit logs, `webhook_deliveries` rows and the erasure request itself
-  survive on purpose (they are the evidence trail), and a lead's phone number that already left through a
-  delivered webhook is not retrievable from the receiver.
+- **Erasure redacts the delivery log, it does not delete it.** `webhook_deliveries` keeps its row after an
+  approval, with the payload replaced by a marker (§2.5); audit logs and the erasure request itself survive on
+  purpose, as the evidence trail. Nothing here reaches a receiver: a lead's phone number that already left
+  through a delivered webhook is not retrievable from that third party, and no deletion notice is sent to it.
 - **Export is metadata, not media**: recording files, imported CSVs (never stored) and attachment bytes are not
   in the bundle.
 - Still not built from earlier phases, unchanged here: a real AI provider behind `CALL_AI_PROVIDER`, WhatsApp or
   SMS sending and reply sync, telephony/SIP or predictive dialling, billing checkout, 2FA, push delivery
   configuration, tenant-level storage bucket isolation, an admin console.
 
-## 6. Decisions I need from you (carried over, plus one new)
+## 6. Decisions I need from you (carried over, plus two new)
 
 1. **Where recordings live** — local disk versus S3/R2, and the credentials. This also decides whether the 5C
    file-removal path has ever been exercised anywhere but on my laptop (§3.4).
@@ -233,6 +286,10 @@ so that a delivered event can leave the queue.
    Say the word and I drop it.
 8. **New in Phase 5 — who may approve an erasure.** Only owner holds `data.delete` today. A five-second answer
    is enough ("owner only" is a valid answer, and the current default).
+9. **New in Phase 5 — a reachable https receiver for 5D.** The delivery path is proven against stubbed servers in
+   tests and against a deliberately unroutable `https://vaani-hooks.invalid/...` endpoint live. To call 5D
+   _observed_ rather than _tested_, I need one real HTTPS sink you own (or permission to use a public request
+   inspector, which means sending lead data to a third party — I will not do that without you saying so).
 
 ## 7. Update after the push: CI
 

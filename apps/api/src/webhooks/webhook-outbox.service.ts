@@ -30,6 +30,7 @@ interface ClaimedRow {
   url: string;
   secret: string;
   event_type: string;
+  lead_id: string | null;
   payload: Record<string, unknown>;
   attempt: number;
 }
@@ -222,6 +223,28 @@ export class WebhookOutboxService {
     return removed.rowCount ?? 0;
   }
 
+  /**
+   * Also used by right-to-erasure, for the attempts already logged. The delivery row
+   * stays — it is how the workspace proves it told a receiver about an event, and when —
+   * but its payload, which carried the lead's name and number, becomes a marker.
+   * Runs on the erasure transaction.
+   */
+  async redactForLead(client: PoolClient, orgId: string, leadId: string): Promise<number> {
+    const redacted = await client.query(
+      `UPDATE webhook_deliveries
+       SET payload = jsonb_build_object(
+             'redactedAt', now(),
+             'redactedBecause', 'data.erasure_completed',
+             'leadId', lead_id::text,
+             'eventType', event_type
+           )
+       WHERE organization_id = $1 AND lead_id = $2 AND NOT payload ? 'redactedAt'
+       RETURNING id`,
+      [orgId, leadId],
+    );
+    return redacted.rowCount ?? 0;
+  }
+
   /** How this process schedules its drains; read by the startup log and the tests. */
   schedule(): { autoDrain: boolean; redis: boolean; pollSeconds: number } {
     return {
@@ -283,12 +306,14 @@ export class WebhookOutboxService {
       await this.db.withTenant(row.organization_id, null, async (client) => {
         await client.query(
           `INSERT INTO webhook_deliveries
-             (organization_id, endpoint_id, event_type, payload, attempt, status_code, error, duration_ms)
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)`,
+             (organization_id, endpoint_id, event_type, lead_id, payload, attempt,
+              status_code, error, duration_ms)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)`,
           [
             row.organization_id,
             row.endpoint_id,
             row.event_type,
+            row.lead_id,
             JSON.stringify(row.payload),
             row.attempt,
             outcome.statusCode,

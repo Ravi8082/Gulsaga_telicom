@@ -173,15 +173,15 @@ Seven functions run with owner privileges and therefore bypass RLS. Each is `REV
 only to `vaani_app`, and each is the only way its job can be done, because the job is cross-tenant by
 definition:
 
-| Function                            | Migration | Why it must cross tenants                                                                  |
-| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------ |
-| `auth_list_user_organizations`      | 0008      | answers "which organizations may this user switch to" before an active organization exists |
-| `recordings_delete_expired`         | 0014      | retention sweep, returns the storage keys it deleted                                       |
-| `follow_up_messages_delete_expired` | 0016      | same sweep, message window                                                                 |
-| `call_transcripts_delete_expired`   | 0019      | same sweep, transcript window plus derived insights                                        |
-| `auth_resolve_api_key`              | 0021      | turns a bearer key into its organization and scopes; no tenant context exists yet          |
-| `auth_touch_api_key`                | 0021      | stamps `last_used_at` on the key row, at most once a minute                                |
-| `webhook_outbox_claim`              | 0023      | leases pending events across every workspace in one drain                                  |
+| Function                            | Migration | Why it must cross tenants                                                                                                                                    |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth_list_user_organizations`      | 0008      | answers "which organizations may this user switch to" before an active organization exists                                                                   |
+| `recordings_delete_expired`         | 0014      | retention sweep, returns the storage keys it deleted                                                                                                         |
+| `follow_up_messages_delete_expired` | 0016      | same sweep, message window                                                                                                                                   |
+| `call_transcripts_delete_expired`   | 0019      | same sweep, transcript window plus derived insights                                                                                                          |
+| `auth_resolve_api_key`              | 0021      | turns a bearer key into its organization and scopes; no tenant context exists yet                                                                            |
+| `auth_touch_api_key`                | 0021      | stamps `last_used_at` on the key row, at most once a minute                                                                                                  |
+| `webhook_outbox_claim`              | 0023      | leases pending events across every workspace in one drain; 0024 re-creates it to hand `lead_id` back so the attempt log can be tied to a person and redacted |
 
 The first of these deserves the most care:
 `auth_list_user_organizations`
@@ -378,6 +378,13 @@ the matrix now has a surface: `leads.*`, `leads.export`, `follow_ups.send`, `cam
 - `webhook_outbox` (0023) — the durable delivery queue described in §3. `lead_id` again has no FK so an
   erased lead's queued events can be purged; `last_error` is capped at 300 chars and holds a class
   (`HTTP 500`, an Error name), never a response body.
+- `webhook_deliveries` (0009, extended by 0024) — the append-only log of every attempt. Its `payload`
+  carried a copy of the lead, so an approved erasure used to leave the person's name and phone behind in
+  it. 0024 records `lead_id` (no FK, for the same reason as above) and the erasure rewrites the payload of
+  those rows to `{redactedAt, redactedBecause, leadId, eventType}`: the workspace still proves it told a
+  receiver about an event at a given time and what the receiver answered, but the personal copy is gone.
+  `UPDATE` on this table exists only for that redaction, confined to the row's own organization by the
+  `deliveries_update` policy; `DELETE` is still refused.
 
 ## 7. Tooling and environment
 

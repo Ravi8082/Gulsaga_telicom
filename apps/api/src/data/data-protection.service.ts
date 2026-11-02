@@ -489,6 +489,7 @@ export class DataProtectionService {
       );
       const leadErased = deleted.rowCount === 1;
       const queued = await this.outbox.cancelForLead(client, orgId, leadId);
+      const logged = await this.outbox.redactForLead(client, orgId, leadId);
 
       const completed = await client.query<ErasureDbRow>(
         `WITH changed AS (
@@ -513,7 +514,13 @@ export class DataProtectionService {
         summary: leadErased ? 'Lead data erased' : 'Erasure completed; lead was already gone',
         actorUserId: auth.userId,
         actorEmail: auth.email,
-        metadata: { requestId, removed, leadErased, queuedEventsCancelled: queued },
+        metadata: {
+          requestId,
+          removed,
+          leadErased,
+          queuedEventsCancelled: queued,
+          deliveryLogsRedacted: logged,
+        },
         ...auditRequestMeta(req),
       });
 
