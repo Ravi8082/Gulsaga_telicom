@@ -86,7 +86,8 @@ export default function DpaPage() {
           </li>
           <li>
             Per-organization retention windows for recordings, transcripts and messages; scheduled
-            deletion jobs run against the recording and message windows (no transcript sweep yet).
+            deletion jobs run against all three, and an expired transcript removes its derived
+            summary with it.
           </li>
           <li>
             Least-privilege staff access, secrets kept outside the repository, and a dependency

@@ -90,7 +90,7 @@ export class RetentionQueue implements OnModuleInit, OnModuleDestroy {
     const batch = readBatch(job.data, this.config.retentionBatch);
     const report: RetentionReport = await this.retention.run(batch);
     this.logger.log(
-      `Retention sweep removed ${report.recordingsRemoved} recording(s) across ${report.organizations} organization(s)`,
+      `Retention sweep removed ${report.recordingsRemoved} recording(s), ${report.messagesRemoved} message(s) and ${report.transcriptsRemoved} transcript(s) across ${report.organizations} organization(s)`,
     );
     return { recordingsRemoved: report.recordingsRemoved, organizations: report.organizations };
   }

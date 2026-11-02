@@ -209,7 +209,7 @@ and dropped invitations and password resets. It now has a real transport:
   To/Subject/body/From, exercises AUTH PLAIN/LOGIN, proves a bad password blocks startup, proves a production
   relay without TLS blocks startup, and proves a failed send is logged by code with no recipient or secret in
   the log. `npm run verify` exits 0 with 174 tests at that point (47 shared + 33 db + 94 api), and the licence
-  gate passes. The current tree stands at 191 tests (§10).
+  gate passes. The current tree stands at 192 tests (§11).
 - `nodemailer` ships under **MIT-0** in every published version, which the licence gate rejected. MIT-0 is MIT
   minus the attribution clause, so it adds no obligation to a proprietary build; it is now in the approved set
   with the reasoning recorded in `DEPENDENCIES.md`. Say so if you want the gate to reject it anyway — the
@@ -318,7 +318,7 @@ The schema, permissions, API and screens for transcripts, summaries and QA score
 processed in this build.** The only provider that can be selected is a stub, it says so in every transcript it
 writes, and production refuses to boot with it enabled.
 
-- **Schema** (`0017`, RLS in `0018`): `call_transcripts`, `call_insights` and `qa_reviews`, each unique per
+- **Schema** (`0017`, RLS in `0018`, retention in `0019`): `call_transcripts`, `call_insights` and `qa_reviews`, each unique per
   organization and call, each with a composite foreign key to `calls(organization_id, id)` so a row can never
   point at another tenant's call. Transcript length is bounded at 50,000 characters, summaries at 2,000,
   QA notes at 4,000, and the QA score is 0–100. All three are `ENABLE` + `FORCE` RLS with the same
@@ -357,7 +357,7 @@ RECORDING_REQUIRED`) when the call has no recording, instead of sending nothing 
   feature is visible, permissioned, tenant-safe and inert by design — which is the only honest state to ship a
   compliance-sensitive pipeline in.
 
-`npm run verify` exits 0 at **191 tests** (49 shared / 33 database RLS / 109 API), with the typecheck, build and
+`npm run verify` exits 0 at **192 tests** (49 shared / 33 database RLS / 110 API), with the typecheck, build and
 licence gate green. Next's build table emits 37 routes including `/app/follow-ups` and `/app/campaigns`; the
 `.next` tree holds 39 route files because `/` and `/_not-found` are built as well.
 A **structural** walkthrough of the two new screens was run against the production build as a temporary owner
@@ -371,3 +371,36 @@ the visual pass of these pages remains outstanding.
 The work is committed and pushed as `aa2ab02`. GitHub Actions run 41401933281 is green on all four jobs:
 typecheck/test/build/licence against PostgreSQL 16, the Android build and unit tests, both Docker images, and
 the dependency advisory job.
+
+## 11. Update, 2026-11-02: transcript retention joins the sweep (4B)
+
+Section 10 shipped transcripts as stored customer content while the retention sweep still covered only
+recordings and follow-up messages. `data_retention_policies.transcript_days` (365 by default) was therefore a
+declared number with nothing enforcing it. It is now enforced.
+
+- **Migration `0019_transcript_retention.sql`** adds `call_transcripts_delete_expired(p_batch_size integer)`.
+  Like the recording and message functions it is `SECURITY DEFINER` with `search_path = public`, `REVOKE ALL`
+  from `PUBLIC` and `GRANT EXECUTE` to `vaani_app` only, so the service can sweep every tenant while each row
+  is still compared against **its own** organization's policy via `LEFT JOIN data_retention_policies`. The
+  `COALESCE(p.transcript_days, 365)` fallback means an organization without a policy row gets the documented
+  default rather than being skipped.
+- **The derived insight is deleted with its transcript.** A `call_insights` row is the same customer content
+  in shorter form (summary, sentiment, suggested disposition), so leaving it behind would keep dated speech
+  content past the window. `qa_reviews` are **not** touched: they are human-authored assessment and stay part
+  of the call record.
+- **Service** (`apps/api/src/storage/retention.service.ts`): the same batched loop (batch 1–1000,
+  `maxBatches = 25`) runs after recordings and messages, sums per-organization counts, and writes one
+  `call.transcript_retention_swept` audit row per organization that had at least one removal — a summary
+  count only, never the transcript text. `RetentionReport` gains `transcriptsRemoved`. The queue worker logs
+  recordings, messages and transcripts in one line; the scheduled path needed no other change because it
+  already called `run()`.
+- **Tests.** `apps/api/test/retention.spec.ts` gains an `analysedCall` helper that inserts a stub transcript
+  and its insight with a backdated `created_at`, and a test that a 400-day-old transcript **and** its insight
+  are removed while a 10-day-old pair survives, with the audit row present. The zero-batch test now also
+  asserts `transcriptsRemoved: 0`, and `apps/api/test/retention-queue.spec.ts` carries the new field through
+  its fake report so the worker's summary stays type-checked.
+- Recording, message and transcript windows are now all enforced by the single sweep, whether it is scheduled
+  through BullMQ or started by `npm run recordings:retention`. Docs updated to match: `docs/security.md`
+  (risk 18 now covers transcripts and their insights), `docs/architecture.md` (§6.1 and the retention
+  paragraph), `docs/runbook.md` (audit actions), `README.md` (19 migrations) and the in-app/legal copy that
+  described transcript retention as pending.

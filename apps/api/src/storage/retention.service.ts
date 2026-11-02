@@ -10,6 +10,7 @@ export interface RetentionReport {
   driver: 'local' | 's3';
   recordingsRemoved: number;
   messagesRemoved: number;
+  transcriptsRemoved: number;
   organizations: number;
 }
 
@@ -79,10 +80,34 @@ export class RecordingRetentionService {
     }
 
     const messagesRemoved = [...messages.values()].reduce((total, count) => total + count, 0);
-    const audited = new Set([...perOrg.keys(), ...messages.keys()]);
+
+    const transcripts = new Map<string, number>();
+    for (let pass = 0; pass < maxBatches; pass += 1) {
+      const rows = await this.db.withTenant(null, null, (client) =>
+        client.query<ExpiredMessageRow>(
+          'SELECT organization_id, removed FROM call_transcripts_delete_expired($1)',
+          [batch],
+        ),
+      );
+      if (rows.rows.length === 0) break;
+
+      let deleted = 0;
+      for (const row of rows.rows) {
+        deleted += row.removed;
+        transcripts.set(
+          row.organization_id,
+          (transcripts.get(row.organization_id) ?? 0) + row.removed,
+        );
+      }
+      if (deleted < batch) break;
+    }
+
+    const transcriptsRemoved = [...transcripts.values()].reduce((total, count) => total + count, 0);
+    const audited = new Set([...perOrg.keys(), ...messages.keys(), ...transcripts.keys()]);
     for (const organizationId of audited) {
       const recordingCount = perOrg.get(organizationId) ?? 0;
       const messageCount = messages.get(organizationId) ?? 0;
+      const transcriptCount = transcripts.get(organizationId) ?? 0;
       await this.db.withTenant(organizationId, null, async (client) => {
         if (recordingCount > 0) {
           await this.audit.record(client, organizationId, {
@@ -106,6 +131,17 @@ export class RecordingRetentionService {
             metadata: { count: messageCount },
           });
         }
+        if (transcriptCount > 0) {
+          await this.audit.record(client, organizationId, {
+            action: 'call.transcript_retention_swept',
+            entityType: 'organization',
+            entityId: null,
+            summary: `${transcriptCount} transcript(s) past the retention window were removed`,
+            actorUserId: null,
+            actorEmail: null,
+            metadata: { count: transcriptCount },
+          });
+        }
       });
     }
 
@@ -113,6 +149,7 @@ export class RecordingRetentionService {
       driver: this.storage.driverId,
       recordingsRemoved,
       messagesRemoved,
+      transcriptsRemoved,
       organizations: audited.size,
     };
   }

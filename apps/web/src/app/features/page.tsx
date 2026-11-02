@@ -203,7 +203,7 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
         body: 'Set how long recordings and follow-up messages are kept before the scheduled sweep deletes them.',
         points: [
           'Defaults favour the shorter window',
-          'The transcript window is stored, but no transcript sweep runs yet',
+          'Recording, message and transcript windows are all enforced by the sweep',
         ],
       },
     ],

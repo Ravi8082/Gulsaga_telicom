@@ -41,7 +41,7 @@ notepad .env   # fill in the blanks: the three database URLs, the four DEV_DB_* 
                # Nothing in the template is a working secret and no script will guess one for you.
 
 npm ci
-npm run db:setup   # start PostgreSQL, apply the 18 migrations, load the reference seed
+npm run db:setup   # start PostgreSQL, apply the 19 migrations, load the reference seed
 npm run dev        # API on http://localhost:3001, web on http://localhost:3000
 ```
 

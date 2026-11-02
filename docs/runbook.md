@@ -441,8 +441,10 @@ failing later, if `S3_BUCKET`/`S3_REGION`/`S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_K
 
 **Retention sweep.** The sweep deletes recordings older than each organization's
 `data_retention_policies.recording_days`, sets `calls.recording_status = 'none'`, removes the object through
-the active driver and writes one `call.recording_retention_swept` audit row per organization. It is safe to
-re-run. With `REDIS_URL` set, the API upserts one BullMQ scheduler (`RETENTION_CRON` in
+the active driver and writes one `call.recording_retention_swept` audit row per organization. In the same
+pass it deletes follow-up messages past `message_days` and transcripts past `transcript_days` (removing each
+expired transcript's derived summary and sentiment too), auditing them as `follow_up.retention_swept` and
+`call.transcript_retention_swept`. It is safe to re-run. With `REDIS_URL` set, the API upserts one BullMQ scheduler (`RETENTION_CRON` in
 `RETENTION_TIMEZONE`) and a worker in the same process runs it; the scheduler id is fixed, so restarting or
 running several replicas does not pile up crons. With `REDIS_URL` empty nothing is scheduled and you must
 run `npm run recordings:retention` from a host cron yourself.

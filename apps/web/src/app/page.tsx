@@ -94,7 +94,7 @@ const HOME_FAQ = [
   {
     question: 'What happens to my data if we stop using it?',
     answer:
-      'Retention windows for recordings, transcripts and follow-up messages are configurable per organization. Recording and message windows are enforced by a scheduled sweep; the transcript window is stored but has no sweep yet. Lead CSV export respects the same role scope as the list. Audit rows are kept for the organization’s lifetime because accountability has no natural expiry.',
+      'Retention windows for recordings, transcripts and follow-up messages are configurable per organization and enforced by a scheduled sweep; deleting an expired transcript removes its derived summary too. Lead CSV export respects the same role scope as the list. Audit rows are kept for the organization’s lifetime because accountability has no natural expiry.',
   },
   {
     question: 'Do you record calls without telling the customer?',

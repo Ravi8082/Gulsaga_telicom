@@ -88,6 +88,42 @@ describe('phase 4: recording retention', () => {
     );
   }
 
+  async function analysedCall(callId: string, daysAgo: number): Promise<void> {
+    await db.withTenant(owner.org.id, owner.auth.user.id, async (client) => {
+      await client.query(
+        `INSERT INTO call_transcripts
+           (organization_id, call_id, provider, transcript, created_at, updated_at)
+         VALUES ($1, $2, 'stub', '[Demo transcript — no audio was processed]',
+                 now() - make_interval(days => $3), now())`,
+        [owner.org.id, callId, daysAgo],
+      );
+      await client.query(
+        `INSERT INTO call_insights
+           (organization_id, call_id, provider, model, summary, sentiment, created_at, updated_at)
+         VALUES ($1, $2, 'stub', 'stub-v1', 'Demo call summary', 'neutral',
+                 now() - make_interval(days => $3), now())`,
+        [owner.org.id, callId, daysAgo],
+      );
+    });
+  }
+
+  async function intelligenceState(
+    callId: string,
+  ): Promise<{ transcripts: number; insights: number }> {
+    return db.withTenant(owner.org.id, owner.auth.user.id, async (client) => {
+      const transcripts = await client.query('SELECT 1 FROM call_transcripts WHERE call_id = $1', [
+        callId,
+      ]);
+      const insights = await client.query('SELECT 1 FROM call_insights WHERE call_id = $1', [
+        callId,
+      ]);
+      return {
+        transcripts: transcripts.rowCount ?? 0,
+        insights: insights.rowCount ?? 0,
+      };
+    });
+  }
+
   async function recordingState(callId: string): Promise<{ count: number; status: string }> {
     return db.withTenant(owner.org.id, owner.auth.user.id, async (client) => {
       const recordings = await client.query('SELECT 1 FROM call_recordings WHERE call_id = $1', [
@@ -127,9 +163,31 @@ describe('phase 4: recording retention', () => {
     expect(audits.rows[0]?.summary).toMatch(/recording\(s\) past the retention window/);
   });
 
-  it('refuses to run a batch size that would sweep the whole table at once', async () => {
+  it('deletes transcripts and their derived insights past transcript_days, and leaves fresh ones', async () => {
+    const expiredCallId = await recordedCall('Transcript Expired', '9876500403');
+    const freshCallId = await recordedCall('Transcript Fresh', '9876500404');
+    await analysedCall(expiredCallId, 400);
+    await analysedCall(freshCallId, 10);
+    expect(await intelligenceState(expiredCallId)).toEqual({ transcripts: 1, insights: 1 });
+
+    const report = await api.app.get(RecordingRetentionService).run(50);
+    expect(report.transcriptsRemoved).toBeGreaterThanOrEqual(1);
+
+    expect(await intelligenceState(expiredCallId)).toEqual({ transcripts: 0, insights: 0 });
+    expect(await intelligenceState(freshCallId)).toEqual({ transcripts: 1, insights: 1 });
+
+    const audits = await db.withTenant(owner.org.id, owner.auth.user.id, (client) =>
+      client.query<{ summary: string }>(
+        "SELECT summary FROM audit_logs WHERE action = 'call.transcript_retention_swept' ORDER BY id DESC LIMIT 1",
+      ),
+    );
+    expect(audits.rows[0]?.summary).toMatch(/transcript\(s\) past the retention window/);
+  });
+
+  it('treats a zero batch size as a no-op rather than sweeping the table', async () => {
     await expect(api.app.get(RecordingRetentionService).run(0)).resolves.toMatchObject({
       recordingsRemoved: 0,
+      transcriptsRemoved: 0,
     });
   });
 });

@@ -113,6 +113,12 @@ deletes recordings older than their own organization's `data_retention_policies.
 purpose: an object that outlives its row is unreachable, whereas a row that outlives its object is a promise
 the player cannot keep. `npm run recordings:retention` runs it from a host cron.
 
+The same sweep also calls `follow_up_messages_delete_expired` (migration 0016) and
+`call_transcripts_delete_expired` (migration 0019), each `SECURITY DEFINER` and scoped to the
+organization's own `message_days` / `transcript_days`. Deleting an expired transcript also deletes its
+derived `call_insights` row, so a summary cannot outlive the transcript it came from; human `qa_reviews`
+are left with the call record. Each organization that loses rows gets one audit entry per data type.
+
 ### Database roles
 
 | Role             | Used by                        | Reach                                                                                                                                                                                                                                            |
@@ -284,6 +290,8 @@ Phase 4 does not invent a parallel vocabulary.
   `(organization_id, call_id)`. The transcript and insight are provider output (the stub today); the QA
   review is human input with a six-item checklist and a 0–100 score. All three are `ENABLE` + `FORCE` RLS
   and reference `calls(organization_id, id)` with a composite foreign key, so a row cannot cross tenants.
+  Migration 0019 sweeps transcripts and derived insights past `transcript_days`; QA reviews stay with the
+  call.
 
 ## 7. Tooling and environment
 
@@ -313,9 +321,10 @@ Phase 4 does not invent a parallel vocabulary.
 
 ## 8. Not built yet (Phase 4+)
 
-No AI transcription/scoring/QA, no WhatsApp or email conversations, no tasks/reminders as first-class
-records, no lead export, no API keys, no data export or right-to-erasure workflow, no billing checkout,
-no 2FA/SSO, no push delivery configuration (the API stores
+No real AI provider (transcription, summaries and QA scorecards exist but analysis stays off until one is
+configured), no WhatsApp or SMS sending, no Gmail/Microsoft reply sync, no cloud telephony or SIP, no
+tasks/reminders as first-class records, no inbound lead API or API keys, no tenant-wide data export or
+right-to-erasure workflow, no billing checkout, no 2FA/SSO, no push delivery configuration (the API stores
 FCM tokens but no Firebase project exists), and no Android on-device call recording. Webhook delivery is still
 in-process and best effort.
 

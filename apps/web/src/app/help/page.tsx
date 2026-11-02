@@ -50,7 +50,7 @@ const GROUPS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How long is a call recording kept?',
-        a: 'You choose, per organization, in retention settings — recordings, transcripts and message history each have their own window, and the change is recorded in the audit log. Recording and message windows are enforced by a scheduled sweep; the transcript window is stored but has no sweep yet.',
+        a: 'You choose, per organization, in retention settings — recordings, transcripts and message history each have their own window, and the change is recorded in the audit log. A scheduled sweep enforces all three windows; deleting an expired transcript also removes its derived summary.',
       },
       {
         q: 'Do you log phone numbers?',

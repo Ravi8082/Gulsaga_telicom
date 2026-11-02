@@ -708,7 +708,7 @@ function RetentionPanel({ canManage }: { canManage: boolean }) {
   return (
     <Panel
       title="Data retention"
-      description="How long call recordings, transcripts and messages are kept. Shorter is safer. Recording and message windows are enforced by a scheduled sweep; the transcript window is stored but no sweep runs yet."
+      description="How long call recordings, transcripts and messages are kept. Shorter is safer; a scheduled sweep enforces all three windows, and a deleted transcript removes its derived summary too."
     >
       <form
         onSubmit={(event) => {

@@ -373,8 +373,10 @@ Gaps in this slice:
   30-3600 allowed). Anyone holding it can fetch that one recording until it expires, which is why the API
   audits the listen before issuing it and never puts the link in a log or an email.
 - Retention is a cron, not a guarantee: `recordings_delete_expired(batch)` deletes only rows already past
-  their organization's `data_retention_policies.recording_days`, and files are removed after the row. If the
-  sweep is never scheduled, recordings outlive the policy.
+  their organization's `data_retention_policies.recording_days`, and files are removed after the row.
+  `follow_up_messages_delete_expired` and `call_transcripts_delete_expired` apply the same rule to messages
+  (`message_days`) and transcripts (`transcript_days`, deleting the derived insight with the transcript). If
+  the sweep is never scheduled, all three outlive their policy.
 - Push delivery is unverified end to end; a token can be registered but no notification has been delivered
   through real FCM (the suite fakes the FCM and OAuth endpoints). The app's sign-out call is compile-checked,
   not walked on a handset.
@@ -423,9 +425,10 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
 17. Call-log sync relies on the agent granting `READ_CALL_LOG`; if it is denied the app reports the gap but
     the CRM still receives manual wrap-ups. There is no in-app explanation flow for the permission beyond
     the system dialog.
-18. **Follow-up bodies are PII at rest.** `follow_up_messages` stores the recipient address and the full
-    message so the outbox can show what was sent. Retention follows `message_days` (default 730) through the
-    same sweep, which must be scheduled to take effect. The audit log stores neither address nor body.
+18. **Follow-up bodies and transcripts are PII at rest.** `follow_up_messages` stores the recipient address
+    and the full message so the outbox can show what was sent. Retention follows `message_days` (default 730) through the same sweep, which must be scheduled to take effect. Transcripts follow
+    `transcript_days` (default 365); an expired transcript takes its derived summary and sentiment with it,
+    while human QA notes remain part of the call record. The audit log stores neither address nor body.
 19. **Transcription is not enabled.** `CALL_AI_PROVIDER` defaults to `none` and the only alternative in this
     tree is the demo stub, which writes a labelled sample transcript without reading any audio. Nothing
     leaves the deployment. When a real provider is added, sending customer audio to it becomes a DPDP
