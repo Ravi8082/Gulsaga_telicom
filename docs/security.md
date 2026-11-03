@@ -598,10 +598,13 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
     and the full message so the outbox can show what was sent. Retention follows `message_days` (default 730) through the same sweep, which must be scheduled to take effect. Transcripts follow
     `transcript_days` (default 365); an expired transcript takes its derived summary and sentiment with it,
     while human QA notes remain part of the call record. The audit log stores neither address nor body.
-19. **Transcription is not enabled.** `CALL_AI_PROVIDER` defaults to `none` and the only alternative in this
-    tree is the demo stub, which writes a labelled sample transcript without reading any audio. Nothing
-    leaves the deployment. When a real provider is added, sending customer audio to it becomes a DPDP
-    decision and needs a data-processing agreement before it is switched on.
+19. **Transcription is self-hosted, not vendored.** `CALL_AI_PROVIDER=whisper` posts the stored recording to a
+    server you run, so audio leaves the API process but not your infrastructure — provided the URL really points
+    inside it. Two residual risks: the hop is plain HTTP unless the URL is `https://`, and the server holds the
+    model and every recording it receives, so it needs the same access control and log hygiene as the database.
+    The provider's error log records an event name, the model, a status code and the exception class — never the
+    audio, the transcript, the endpoint URL or the bearer key. There is no hosted-vendor adapter; adding one is
+    a DPDP decision and needs a data-processing agreement before it is switched on.
 20. **Human QA scores are not identity-proof.** `qa_reviews` records the signed-in reviewer; it cannot stop
     one reviewer from scoring their own call if the role matrix allows them to view it. Restrict `qa.review`
     to dedicated reviewers if that matters.
@@ -633,3 +636,8 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
     only the current win: a lead that is reopened and won again loses the earlier timestamp, and the win
     follows the current owner rather than whoever closed it. Take a copy of the screen before payroll if a
     signed-off number is required; there is no snapshot table by design in this phase.
+27. **A transcript is only as good as its audio.** Nothing checks that the uploaded file is speech, so a
+    silent, truncated or wrong-language recording produces a short or empty transcript; an empty answer is
+    refused as an error rather than turned into a summary. An empty `WHISPER_LANGUAGE` means the server detects
+    per call and the row records `auto` rather than a language nobody verified. The summary is extractive — it
+    quotes the transcript and adds no analysis of its own.

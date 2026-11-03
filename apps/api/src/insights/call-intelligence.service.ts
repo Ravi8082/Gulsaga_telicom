@@ -33,6 +33,7 @@ interface CallForAnalysis {
   notes: string | null;
   recording_mime_type: RecordingMimeType | null;
   recording_size_bytes: string | null;
+  recording_storage_key: string | null;
 }
 
 interface TranscriptDbRow {
@@ -69,7 +70,8 @@ interface QaDbRow {
 
 const CALL_FOR_ANALYSIS = `
   SELECT c.id, c.lead_id, l.name AS lead_name, c.duration_seconds, c.outcome, c.disposition,
-         c.notes, r.mime_type AS recording_mime_type, r.size_bytes AS recording_size_bytes
+         c.notes, r.mime_type AS recording_mime_type, r.size_bytes AS recording_size_bytes,
+         r.storage_key AS recording_storage_key
   FROM calls c
   JOIN leads l ON l.id = c.lead_id AND l.organization_id = c.organization_id
   LEFT JOIN call_recordings r ON r.call_id = c.id AND r.organization_id = c.organization_id`;
@@ -103,10 +105,11 @@ export class CallIntelligenceService {
     );
 
     const recording =
-      call.recording_mime_type && call.recording_size_bytes !== null
+      call.recording_mime_type && call.recording_size_bytes !== null && call.recording_storage_key
         ? {
             mimeType: call.recording_mime_type,
             sizeBytes: Number(call.recording_size_bytes),
+            storageKey: call.recording_storage_key,
           }
         : null;
 

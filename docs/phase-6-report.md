@@ -250,3 +250,43 @@ The load-bearing line is the 62-case `rls.spec.ts` on PostgreSQL 16, because it 
 and incentive tenant blocks, the definer lookup function's grants and the sealed-secret constraint on the
 version the product is pinned to. CI has no Redis, no external receiver and no device, so §3 stays true
 after a green run.
+
+## 8. Addendum, 2026-11-03: self-hosted Whisper transcriber
+
+After the 6 gate the owner asked for call intelligence to be switched on without a hosted vendor. The chosen
+route is a **self-hosted Whisper server**, so the audio never leaves infrastructure the operator controls.
+
+- `CALL_AI_PROVIDER=whisper` is the third value. The provider reads the stored recording through the same
+  `StorageService` the player uses and posts it to `{WHISPER_BASE_URL}/v1/audio/transcriptions` as multipart
+  `file` + `model`, adding `Authorization: Bearer` only when `WHISPER_API_KEY` is set. faster-whisper-server
+  and Speaches expose that OpenAI-compatible route; a bare whisper.cpp `whisper-server` does not.
+- The seam had to carry the storage key: `CallAiContext.recording` now includes `storageKey` and
+  `CALL_FOR_ANALYSIS` selects `r.storage_key`. The provider needs the recording (`requiresRecording = true`),
+  so a call without one still fails `422 RECORDING_REQUIRED` before any audio is read.
+- What it produces is bounded by what Whisper can do: the transcript is verbatim, the summary is
+  **extractive** (the first whole sentences of the transcript), the suggested disposition is `null` and the
+  score is `null`. Sentiment still comes from the outcome the agent recorded, not from tone.
+- Boot validation: `whisper` without `WHISPER_BASE_URL`, or with a non-http(s) URL, refuses to start. `none`
+  and `stub` behave as before, and `stub` is still refused in production.
+- Failure paths log `ai.transcribe_unreachable` / `ai.transcribe_rejected` / `ai.transcribe_empty` /
+  `ai.recording_unreadable` with an event, model, status and exception class — never audio, transcript,
+  endpoint URL or key — and answer `502 INTERNAL` with a fixed message.
+
+**Tests added: 9** (183 API tests, up from 174). `call-ai-whisper.spec.ts` (8) drives the provider with a
+stubbed `fetch`: multipart contents and byte-for-byte audio, bearer header on/off, language handling,
+unreachable/timeout/non-JSON/empty-body mapping, the 422 without a recording, the boot gates, and the
+extractive summary (including that every quoted sentence exists in the transcript).
+`call-ai-whisper-route.spec.ts` (1) drives the real `POST /api/v1/calls/:id/analyse` against PostgreSQL 17:
+it asserts the 422 before upload, uploads a recording, transcribes it, then reads back the `call_transcripts`
+row and the `call.analysed` audit metadata `{ provider: 'whisper' }` without the transcript text.
+
+```
+npm run verify                exit 0   →  typecheck + 306 tests + build + licence gate
+  npm test                    exit 0   →  306 tests (61 shared / 62 db / 183 api)
+  license:check               exit 0   →  676 packages, approved exceptions only
+```
+
+Not claimed: no Android change, no hosted-vendor adapter, and no real Whisper server was run in this session —
+the transport is proven against a stubbed receiver, exactly like the webhook tests in §3.1. To switch it on,
+run a compatible server inside your network and set `CALL_AI_PROVIDER=whisper` and `WHISPER_BASE_URL`. The
+DPDP decision still sits with you; this route was chosen because the audio stays in your infrastructure.

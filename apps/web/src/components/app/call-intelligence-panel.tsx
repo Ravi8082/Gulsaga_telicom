@@ -150,7 +150,7 @@ function CallDetailBlock({ callId, call }: { callId: string; call: CallRow | nul
       {!data.analysis.configured ? (
         <p className="rounded-lg border border-line bg-paper/60 px-3 py-2 text-xs leading-relaxed text-muted">
           Call analysis is not configured on this deployment. Set CALL_AI_PROVIDER once a
-          transcription provider account is ready; nothing is generated until then.
+          transcription provider is ready; nothing is generated until then.
         </p>
       ) : data.analysis.demo ? (
         <p className="rounded-lg border border-warm/40 bg-warm/5 px-3 py-2 text-xs leading-relaxed text-ink/80">

@@ -11,6 +11,7 @@ import type {
 import { QA_CHECKLIST_ITEMS } from '@vaani/shared';
 import { AppError } from '../src/common/app-error';
 import { CallAiProviders } from '../src/insights/call-ai.provider';
+import { StorageService } from '../src/storage/storage.service';
 import { loadConfig } from '../src/config/config';
 import { adminQuery, prepareDatabase } from './helpers/db';
 import {
@@ -122,7 +123,8 @@ describe('phase 4B: call transcripts, insights and QA reviews', () => {
   }, 120_000);
 
   it('refuses to analyse anything until a provider is configured', () => {
-    const providers = new CallAiProviders(loadConfig(env()));
+    const config = loadConfig(env());
+    const providers = new CallAiProviders(config, new StorageService(config));
     expect(providers.configured).toBe(false);
     expect(providers.providerName).toBeNull();
     expect(() => providers.resolve()).toThrow(AppError);

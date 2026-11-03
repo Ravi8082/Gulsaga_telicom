@@ -450,7 +450,8 @@ the matrix now has a surface: `leads.*`, `leads.export`, `follow_ups.send`, `cam
   agent list. Children are written once when the campaign starts, which is why they carry no update policy.
   Metrics are derived from `calls`, never stored counters.
 - `call_transcripts`, `call_insights`, `qa_reviews` — one row each per call, unique on
-  `(organization_id, call_id)`. The transcript and insight are provider output (the stub today); the QA
+  `(organization_id, call_id)`. The transcript and insight are provider output (the stub, or a self-hosted
+  Whisper server); the QA
   review is human input with a six-item checklist and a 0–100 score. All three are `ENABLE` + `FORCE` RLS
   and reference `calls(organization_id, id)` with a composite foreign key, so a row cannot cross tenants.
   Migration 0019 sweeps transcripts and derived insights past `transcript_days`; QA reviews stay with the
@@ -543,9 +544,12 @@ the matrix now has a surface: `leads.*`, `leads.export`, `follow_ups.send`, `cam
 
 Stated so nobody mistakes a folder for a capability.
 
-- **No real AI provider.** Transcription, summaries, suggested dispositions and QA scorecards exist behind
-  the `CALL_AI_PROVIDER` seam, but `none` (the default) refuses analysis with `503` and `stub` never touches
-  audio and is refused in production.
+- **No hosted AI vendor, and no generated coaching.** `CALL_AI_PROVIDER=whisper` is real: the API reads the
+  stored recording and posts it to a self-hosted, OpenAI-compatible `/v1/audio/transcriptions` server, keeps
+  the verbatim transcript and writes an extractive summary of it. What is absent is everything a model would
+  generate: no tone or sentiment read from the audio (sentiment is derived from the recorded outcome), no
+  suggested disposition, and no auto-filled QA scorecard. `none` (the default) refuses analysis with `503`;
+  `stub` never touches audio and is refused in production.
 - **No WhatsApp or SMS sending.** `POST /follow-ups` accepts the `whatsapp` and `sms` channel names so the UI
   and history are ready, but refuses them until a provider is connected: they reply that the channel is not
   connected and tell the agent to paste the message. Only `email` goes out, through the same SMTP relay as

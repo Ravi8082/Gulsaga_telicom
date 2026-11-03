@@ -49,7 +49,12 @@ export interface AppConfig {
   fcmProjectId: string | null;
   fcmClientEmail: string | null;
   fcmPrivateKey: string | null;
-  callAiProvider: 'none' | 'stub';
+  callAiProvider: 'none' | 'stub' | 'whisper';
+  whisperBaseUrl: string;
+  whisperApiKey: string;
+  whisperModel: string;
+  whisperTimeoutMs: number;
+  whisperLanguage: string;
   webhookMaxAttempts: number;
   webhookBackoffSeconds: number;
   webhookBatch: number;
@@ -108,7 +113,18 @@ const schema = z.object({
   FCM_PROJECT_ID: z.string().optional().default(''),
   FCM_CLIENT_EMAIL: z.string().optional().default(''),
   FCM_PRIVATE_KEY: z.string().optional().default(''),
-  CALL_AI_PROVIDER: z.enum(['none', 'stub']).default('none'),
+  CALL_AI_PROVIDER: z.enum(['none', 'stub', 'whisper']).default('none'),
+  WHISPER_BASE_URL: z.string().optional().default(''),
+  WHISPER_API_KEY: z.string().optional().default(''),
+  WHISPER_MODEL: z.string().optional().default('whisper-1'),
+  WHISPER_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(120_000),
+  WHISPER_LANGUAGE: z
+    .string()
+    .regex(
+      /^([A-Za-z]{2,3})?$/,
+      'WHISPER_LANGUAGE must be an ISO-639-1 code such as en or hi, or empty',
+    )
+    .default(''),
   WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(6),
   WEBHOOK_BACKOFF_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
   WEBHOOK_BATCH: z.coerce.number().int().min(1).max(200).default(25),
@@ -177,6 +193,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new Error(
         'CALL_AI_PROVIDER=stub is a demo provider that never processes audio; configure a real provider before running in production',
       );
+    }
+  }
+
+  if (value.CALL_AI_PROVIDER === 'whisper') {
+    if (value.WHISPER_BASE_URL.length === 0) {
+      throw new Error(
+        'CALL_AI_PROVIDER=whisper needs WHISPER_BASE_URL pointing at your transcription server',
+      );
+    }
+    if (!/^https?:\/\//.test(value.WHISPER_BASE_URL)) {
+      throw new Error('WHISPER_BASE_URL must be an http(s) URL');
     }
   }
 
@@ -268,6 +295,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     fcmClientEmail: fcmConfigured ? value.FCM_CLIENT_EMAIL : null,
     fcmPrivateKey: fcmConfigured ? value.FCM_PRIVATE_KEY.replace(/\\n/g, '\n') : null,
     callAiProvider: value.CALL_AI_PROVIDER,
+    whisperBaseUrl: value.WHISPER_BASE_URL.replace(/\/$/, ''),
+    whisperApiKey: value.WHISPER_API_KEY,
+    whisperModel: value.WHISPER_MODEL,
+    whisperTimeoutMs: value.WHISPER_TIMEOUT_MS,
+    whisperLanguage: value.WHISPER_LANGUAGE.toLowerCase(),
     webhookMaxAttempts: value.WEBHOOK_MAX_ATTEMPTS,
     webhookBackoffSeconds: value.WEBHOOK_BACKOFF_SECONDS,
     webhookBatch: value.WEBHOOK_BATCH,

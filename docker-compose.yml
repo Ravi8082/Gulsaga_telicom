@@ -80,6 +80,14 @@ services:
       RETENTION_CRON: '${RETENTION_CRON:-10 2 * * *}'
       RETENTION_TIMEZONE: ${RETENTION_TIMEZONE:-Asia/Kolkata}
       RETENTION_BATCH: ${RETENTION_BATCH:-200}
+      # Call transcripts. none keeps the analyse endpoint refusing; whisper points it at a
+      # self-hosted OpenAI-compatible transcription server on a network this stack can reach.
+      CALL_AI_PROVIDER: ${CALL_AI_PROVIDER:-none}
+      WHISPER_BASE_URL: ${WHISPER_BASE_URL:-}
+      WHISPER_API_KEY: ${WHISPER_API_KEY:-}
+      WHISPER_MODEL: ${WHISPER_MODEL:-whisper-1}
+      WHISPER_TIMEOUT_MS: ${WHISPER_TIMEOUT_MS:-120000}
+      WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-}
     ports:
       - '3001:3001'
 

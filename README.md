@@ -129,7 +129,9 @@ placed after assignment.
 Call intelligence: a lead screen lists its calls, and the panel can generate a transcript and summary, then
 record a QA scorecard against a fixed six-item rubric. **Analysis is off by default** (`CALL_AI_PROVIDER=none`).
 The demo `stub` provider never processes audio, labels its output as a demo transcript, and is refused in
-production. No real transcription provider is wired.
+production. `CALL_AI_PROVIDER=whisper` sends the stored recording to a self-hosted, OpenAI-compatible
+`/v1/audio/transcriptions` server; the transcript is verbatim, the summary quotes it, and there is no hosted
+vendor, generated disposition or audio-based sentiment.
 
 Calling: an agent logs a wrap-up from the app or the API, idempotently by `clientCallId`. The Android app
 reads the device call log under `READ_CALL_LOG`, sends the window to `/calls/sync`, and the **server**
@@ -160,8 +162,8 @@ verified against PostgreSQL 16 in CI; read [`docs/phase-4-report.md`](docs/phase
 covered, what it deliberately did not, and the decisions it needs from you. That report also covers the
 pilot kit started after the gate: SMTP that refuses to start without a working relay, release builds that
 refuse to run without your key, and `npm run usage:digest` for the two-week gate count. Phase 4D (follow-up
-email and dialler campaigns) and the 4B call-intelligence seam are in the same report; enabling a real
-transcription provider still needs your DPDP decision.
+email and dialler campaigns) and the 4B call-intelligence seam are in the same report; the self-hosted Whisper
+provider added afterwards keeps the audio inside your own infrastructure and still needs your DPDP decision.
 
 ## Licence and ownership
 
