@@ -7,12 +7,16 @@ import { loadConfig, type AppConfig } from '../src/config/config';
 import { apiContentSecurityPolicy, contentSecurityPolicy } from '../src/common/security-headers';
 
 const secret = 'test-only-secret-not-used-outside-jest-00000000000000000000000000000';
+// A hardened production environment includes the credential key as of Phase 6D; without it the
+// API refuses to boot, which is asserted in credential-codec.spec.ts.
+const credentialKey = 'dmFhbmkgdGVzdCBjcmVkZW50aWFsIGtleSAwMDAwMDA=';
 
 function env(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     DATABASE_URL: 'postgres://x:y@127.0.0.1:5432/vaani_test',
     AUTH_DATABASE_URL: 'postgres://x:y@127.0.0.1:5432/vaani_test',
     JWT_SECRET: secret,
+    CREDENTIAL_ENCRYPTION_KEY: credentialKey,
     ...overrides,
   } as NodeJS.ProcessEnv;
 }

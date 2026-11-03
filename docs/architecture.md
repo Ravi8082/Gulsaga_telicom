@@ -156,6 +156,29 @@ marked, which keeps the due index small.
 `cancelForLead()` does exactly that before an event can leave the building. The API surface for the queue is
 `GET /webhooks/outbox` and the replay route, both session-only — a tenant API key cannot read or replay it.
 
+### Integration credentials at rest
+
+`webhook_endpoints.secret` is the only stored secret the database has to hand back verbatim — the HMAC key
+that signs each delivery. Phase 6D stores it as AES-256-GCM ciphertext rather than plaintext:
+[credential-codec.ts](../apps/api/src/security/credential-codec.ts) writes
+`v1.<iv>.<tag>.<ciphertext>` with a random 12-byte IV and the owning organization as additional
+authenticated data, so a row moved into another workspace fails to decrypt instead of signing with someone
+else's key. `CredentialsService` is the only reader, and it fails closed: with `CREDENTIAL_ENCRYPTION_KEY`
+unset the create route answers `503 CREDENTIALS_UNCONFIGURED` and the drain refuses to sign, rather than
+falling back to plaintext.
+
+Postgres cannot compute this envelope (the key lives in the API's environment), so migration
+[0025](../packages/db/migrations/0025_encrypt_webhook_secrets.sql) only adds a `NOT VALID` CHECK on the
+shape, and the one-time conversion is `npm run credentials:encrypt -- --apply` — an operator script that
+reads every plaintext row through `ADMIN_DATABASE_URL`, seals it in place and then validates the constraint.
+The drain already treats an unopenable secret as a failed attempt (`credential_unreadable`) rather than
+sending an unsigned request, so a half-migrated deployment fails loudly instead of leaking.
+
+`device_push_tokens.token` is deliberately **not** encrypted in this phase: the column carries
+`UNIQUE (organization_id, token)` and the register path upserts on that pair, so a randomized cipher would
+need a deterministic blind index (the `api_keys.key_hash` pattern) before it could be sealed. Recorded as a
+gap in [security.md](security.md#13-known-risks-still-open).
+
 ### Database roles
 
 | Role             | Used by                        | Reach                                                                                                                                                                                                                                                                                                                                                               |
@@ -431,8 +454,9 @@ Stated so nobody mistakes a folder for a capability.
   configured" and relies on local reminders plus manual sync.
 - **No web UI for the webhook surface.** Endpoints are managed through the API, and the queue is read through
   `GET /webhooks/outbox` / `POST /webhooks/outbox/:id/replay`; there is no screen for either, and no listing
-  of `webhook_deliveries` history in the browser. There is still no signing-secret rotation (delete and
-  re-create the endpoint), and repeated failures are counted but never disable an endpoint by themselves.
+  of `webhook_deliveries` history in the browser. Signing secrets are encrypted at rest (Phase 6D) but still
+  cannot be rotated — delete and re-create the endpoint — and repeated failures are counted but never disable
+  an endpoint by themselves.
 - **Tasks are web + API only.** The Android app did not change in Phase 5, so an agent's task list is not yet
   in My Day on the handset.
 - **Erasure covers the workspace's own lead data, not the paper trail around it.** `audit_logs` rows and

@@ -17,6 +17,7 @@ import { JsonLogger } from '../common/logger.service';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { AuditService } from '../audit/audit.service';
 import { DbService } from '../db/db.service';
+import { CredentialsService } from '../security/credentials.service';
 import { requireOrg } from '../leads/lead-access';
 import { signPayload } from './webhooks.service';
 
@@ -93,6 +94,7 @@ export class WebhookOutboxService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly credentials: CredentialsService,
     private readonly logger: JsonLogger,
   ) {}
 
@@ -259,6 +261,19 @@ export class WebhookOutboxService {
   ): Promise<{ ok: boolean; statusCode: number | null; error: string | null; durationMs: number }> {
     const body = JSON.stringify(row.payload);
     const started = Date.now();
+    let secret: string;
+    try {
+      secret = this.credentials.decryptWebhookSecret(row.organization_id, row.secret);
+    } catch {
+      // Nothing was sent and nothing about the credential is recorded: the row backs off and
+      // eventually dead-letters, which is the loud signal an operator needs.
+      return {
+        ok: false,
+        statusCode: null,
+        error: 'credential_unreadable'.slice(0, MAX_WEBHOOK_ERROR_LENGTH),
+        durationMs: 0,
+      };
+    }
     try {
       const response = await fetch(row.url, {
         method: 'POST',
@@ -269,7 +284,7 @@ export class WebhookOutboxService {
           'x-vaani-event-id': String(row.payload.id ?? row.id),
           'x-vaani-delivery-id': row.id,
           'x-vaani-attempt': String(row.attempt),
-          'x-vaani-signature': `sha256=${signPayload(row.secret, body)}`,
+          'x-vaani-signature': `sha256=${signPayload(secret, body)}`,
         },
         body,
         redirect: 'error',

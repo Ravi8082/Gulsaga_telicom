@@ -32,6 +32,7 @@
     "migrate": "node packages/db/scripts/migrate.mjs",
     "seed": "node packages/db/scripts/seed.mjs",
     "recordings:retention": "npm run retention -w @vaani/api",
+    "credentials:encrypt": "npm run credentials -w @vaani/api --",
     "license:check": "node scripts/check-licenses.mjs",
     "headers": "node scripts/add-headers.mjs",
     "format": "prettier --write .",

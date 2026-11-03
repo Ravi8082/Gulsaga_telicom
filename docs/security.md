@@ -241,9 +241,16 @@ object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
   `migrate.mjs` refuses to invent the `vaani_app` / `vaani_auth` passwords, `seed.mjs` takes the demo
   password from `VAANI_DEMO_PASSWORD` and never prints it, and compose interpolation uses `${VAR:?…}` so a
   missing value stops the command. The API still refuses to boot in production while `JWT_SECRET` contains
-  `dev-only` ([config.ts:119](../apps/api/src/config/config.ts#L119)). CI generates its own throwaway
+  `dev-only` ([config.ts:151](../apps/api/src/config/config.ts#L151)). CI generates its own throwaway
   passwords instead of copying the template
   ([ci.yml:31](../.github/workflows/ci.yml#L31)).
+- `CREDENTIAL_ENCRYPTION_KEY` (32 bytes, base64) is the one key that protects a _reversible_ secret at rest —
+  an outbound webhook's HMAC signing secret, which the API has to hand back verbatim to sign with. It is
+  env-only, blank in `.env.example`, generated per-run in CI, and the config refuses to start in production
+  with it empty or holding a `dev-only` placeholder
+  ([config.ts:154-162](../apps/api/src/config/config.ts#L154-L162)). Losing it makes every stored secret
+  unreadable — the drain then fails those deliveries closed with `credential_unreadable` instead of sending
+  them unsigned.
 - The local cluster's data directory is `DEV_DB_DATA_DIR` (`~/VaaniData/pgdata`), outside the repository, so
   `git clean -fdx`, a re-clone or deleting the project folder cannot remove real data — and cannot leak it
   into a commit either.
@@ -322,12 +329,17 @@ activity per new lead, and refuses a second commit with `409`. Bulk import delib
 webhooks: it would turn one upload into thousands of outbound requests.
 
 **Outbound webhooks.** Creating an endpoint (`integrations.manage`, i.e. owner/admin today) returns its HMAC
-secret **once**; listing never includes it. Delivery is a JSON `POST` with
+secret **once**; listing never includes it. The secret is stored as AES-256-GCM ciphertext
+(`v1.<iv>.<tag>.<ciphertext>`, [credential-codec.ts](../apps/api/src/security/credential-codec.ts)) sealed
+with `CREDENTIAL_ENCRYPTION_KEY` and the owning organization as additional authenticated data, so a row copied
+into another workspace refuses to open. Delivery is a JSON `POST` with
 `x-vaani-event`, `x-vaani-event-id`, `x-vaani-delivery-id`, `x-vaani-attempt` and
 `x-vaani-signature: sha256=<hex>` over the exact body bytes, with `redirect: 'error'` and a
 `WEBHOOK_TIMEOUT_MS` deadline (default 5 s). The URL gate accepts only `https://` public hosts and rejects
 credentials, IP literals and `.local` / `.internal` names
-([webhooks.service.ts:35-56](../apps/api/src/webhooks/webhooks.service.ts#L35-L56)).
+([webhooks.service.ts:36-57](../apps/api/src/webhooks/webhooks.service.ts#L36-L57)).
+With no key configured, creation answers `503 CREDENTIALS_UNCONFIGURED` and the drain refuses to sign rather
+than writing or using a plaintext secret.
 
 Since Phase 5D the event is written into `webhook_outbox` **inside the lead transaction**, so a rollback
 queues nothing and a restart cannot lose a committed event. A drain claims batches through the
@@ -343,13 +355,18 @@ failure increments it and sets `last_failure_at`. The stored error is the HTTP s
 replay route are session-only: a tenant API key can neither read the queue nor push events back through it,
 and the listing never returns the signing secret.
 
+Rows created before Phase 6D are converted once by `npm run credentials:encrypt -- --apply`, which reads them
+through `ADMIN_DATABASE_URL` (the API never does), seals each in place, and then validates the
+`webhook_endpoints_secret_encrypted` CHECK so no role can write a plaintext secret afterwards. The operator
+steps are in [runbook.md](runbook.md).
+
 Gaps in this slice:
 
 - The URL gate is lexical. DNS rebinding to a private address, and a public host that later resolves
   internally, are not stopped; outbound egress must be restricted at the network layer before webhooks are
   used with real data.
-- Webhook secrets are stored in the database in plaintext (they must be, to sign) and cannot be rotated
-  through the API; deleting and recreating the endpoint is the only path.
+- The signing secret now encrypts at rest but still cannot be rotated through the API; deleting and
+  recreating the endpoint is the only path (a rotation route is planned for Phase 6C).
 - Repeated failures are counted but never disable an endpoint by themselves, and a `dead` row waits for an
   operator — there is no alert and no web UI for the queue yet.
 - Delivery payloads include lead name and phone. That is intended for the integration receiver, but it means
@@ -512,7 +529,11 @@ Gaps in this slice:
 11. Webhook delivery is durable as of Phase 5D (outbox in Postgres, retry with backoff, dead-letter and an
     operator replay) but it is still only as good as the network egress policy: the URL gate is lexical, so a
     hostname that later resolves to a private address is not caught. Restrict egress before real data flows.
-12. Webhook endpoint secrets are plaintext in Postgres and cannot be rotated without deleting the endpoint.
+12. Webhook endpoint secrets are AES-256-GCM ciphertext in Postgres as of Phase 6D, but cannot be rotated
+    without deleting and recreating the endpoint, and losing `CREDENTIAL_ENCRYPTION_KEY` makes every one of
+    them unreadable. `device_push_tokens.token` is still plaintext: a random-IV cipher would break its
+    `UNIQUE (organization_id, token)` upsert and the two DELETE-by-token paths, so encrypting it needs a
+    deterministic blind index (the `api_keys.key_hash` pattern) — deliberately out of this phase.
 13. **Android is emulator-verified only.** No physical handset, SIM, dual-SIM chooser or OEM background
     policy has been exercised. WorkManager may be killed by battery optimisation on real devices.
 14. **No recording notice.** Consented uploads are evidence of a click, not of lawful notice to the other

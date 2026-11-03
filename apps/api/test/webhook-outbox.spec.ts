@@ -11,10 +11,18 @@ import {
   type WebhookOutboxRow,
 } from '@vaani/shared';
 import { WebhookQueue } from '../src/queue/webhook.queue';
+import { CredentialsService } from '../src/security/credentials.service';
 import { WebhookOutboxService, backoffSeconds } from '../src/webhooks/webhook-outbox.service';
 import { signPayload } from '../src/webhooks/webhooks.service';
 import { adminQuery, prepareDatabase } from './helpers/db';
-import { createApi, createWorkspace, mutate, type Api, type Workspace } from './helpers/http';
+import {
+  createApi,
+  createWorkspace,
+  csrfOf,
+  mutate,
+  type Api,
+  type Workspace,
+} from './helpers/http';
 
 interface CapturedPost {
   url: string;
@@ -298,6 +306,54 @@ describe('phase 5D: durable webhook delivery', () => {
       await adminQuery('UPDATE webhook_endpoints SET is_active = true WHERE id = $1', [
         endpoint.id,
       ]);
+    }
+  });
+
+  it('fails a delivery closed when the stored secret cannot be opened', async () => {
+    // A second endpoint, then its row is resealed under another workspace's context — the
+    // exact shape of a row copied across tenants, which the AAD makes undecryptable.
+    const created = await mutate(owner.agent, '/api/v1/webhooks').send({
+      url: 'https://hooks.vaani.test/copied-row',
+      eventTypes: ['lead.created'],
+    });
+    expect(created.status).toBe(201);
+    const copied = created.body as WebhookEndpointRow & { secret: string };
+    await adminQuery('UPDATE webhook_endpoints SET secret = $2 WHERE id = $1', [
+      copied.id,
+      api.app.get(CredentialsService).encryptWebhookSecret(stranger.org.id, copied.secret),
+    ]);
+
+    try {
+      const lead = await createLead('Unreadable Bhat', '9876505111');
+      receiver = 'accept';
+      posted = [];
+
+      const report = await outbox.drainOnce();
+      // Both endpoints wanted the event; only the one whose secret opens was called.
+      expect(report).toMatchObject({ claimed: 2, delivered: 1, retrying: 1 });
+      expect(posted.map((sent) => sent.url)).toEqual(['https://hooks.vaani.test/outbox']);
+
+      const logged = await adminQuery<{ status_code: number | null; error: string }>(
+        `SELECT status_code, error FROM webhook_deliveries
+         WHERE organization_id = $1 AND endpoint_id = $2 ORDER BY created_at DESC LIMIT 1`,
+        [owner.org.id, copied.id],
+      );
+      expect(logged[0]).toEqual({ status_code: null, error: 'credential_unreadable' });
+
+      const queued = await adminQuery<{ status: string; last_error: string }>(
+        `SELECT status, last_error FROM webhook_outbox
+         WHERE organization_id = $1 AND endpoint_id = $2 AND lead_id = $3`,
+        [owner.org.id, copied.id, lead.id],
+      );
+      expect(queued[0]).toMatchObject({
+        status: 'retrying',
+        last_error: 'credential_unreadable',
+      });
+    } finally {
+      const removed = await owner.agent
+        .delete(`/api/v1/webhooks/${copied.id}`)
+        .set('x-csrf-token', csrfOf(owner.agent));
+      expect(removed.status).toBe(204);
     }
   });
 

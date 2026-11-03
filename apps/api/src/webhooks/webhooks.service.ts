@@ -9,6 +9,7 @@ import type { AuthContext } from '../common/auth.types';
 import { auditRequestMeta } from '../common/request-meta';
 import { AuditService } from '../audit/audit.service';
 import { DbService } from '../db/db.service';
+import { CredentialsService } from '../security/credentials.service';
 import { requireOrg } from '../leads/lead-access';
 
 interface EndpointDbRow {
@@ -73,6 +74,7 @@ export class WebhooksService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly credentials: CredentialsService,
   ) {}
 
   async list(auth: AuthContext): Promise<WebhookEndpointRow[]> {
@@ -106,6 +108,9 @@ export class WebhooksService {
       );
     }
     const secret = randomBytes(24).toString('base64url');
+    // Encrypted before the transaction opens, so a server with no key configured never
+    // gets as far as writing a plaintext secret.
+    const storedSecret = this.credentials.encryptWebhookSecret(orgId, secret);
 
     const row = await this.db.withTenant(orgId, auth.userId, async (client) => {
       const inserted = await client.query<EndpointDbRow>(
@@ -113,7 +118,7 @@ export class WebhooksService {
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id, url, event_types, is_active, last_success_at, last_failure_at,
                    failure_count, created_at`,
-        [orgId, url, secret, eventTypes, auth.userId],
+        [orgId, url, storedSecret, eventTypes, auth.userId],
       );
       const created = inserted.rows[0];
       if (!created) throw new AppError(500, 'INTERNAL', 'Could not create the webhook');

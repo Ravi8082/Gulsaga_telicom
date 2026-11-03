@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isValidTimeZone } from '@vaani/shared';
 import { z } from 'zod';
+import { parseCredentialKey } from '../security/credential-codec';
 
 export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
@@ -13,6 +14,8 @@ export interface AppConfig {
   databaseUrl: string;
   authDatabaseUrl: string;
   jwtSecret: string;
+  /** Unlocks the integration credentials stored in the database. Null when unset. */
+  credentialKey: Buffer | null;
   accessTtlSeconds: number;
   refreshTtlDays: number;
   cookieDomain: string | undefined;
@@ -65,6 +68,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   AUTH_DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  CREDENTIAL_ENCRYPTION_KEY: z.string().optional().default(''),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   COOKIE_DOMAIN: z.string().optional().default(''),
@@ -147,6 +151,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (value.JWT_SECRET.includes('dev-only')) {
       throw new Error('JWT_SECRET still contains the development placeholder');
     }
+    if (
+      value.CREDENTIAL_ENCRYPTION_KEY.length === 0 ||
+      value.CREDENTIAL_ENCRYPTION_KEY.includes('dev-only') ||
+      value.CREDENTIAL_ENCRYPTION_KEY.includes('test-only')
+    ) {
+      throw new Error(
+        'CREDENTIAL_ENCRYPTION_KEY is required in production and must not be a placeholder; without it an outbound webhook signing secret can only be stored in the clear',
+      );
+    }
     if (!value.WEB_ORIGIN.startsWith('https://')) {
       throw new Error('WEB_ORIGIN must use https in production');
     }
@@ -206,6 +219,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  // An unusable key is worse than a missing one, so this throws at boot instead of
+  // letting a server come up unable to open every credential it already stored.
+  const credentialKey =
+    value.CREDENTIAL_ENCRYPTION_KEY.length > 0
+      ? parseCredentialKey(value.CREDENTIAL_ENCRYPTION_KEY)
+      : null;
+
   return {
     nodeEnv: value.NODE_ENV,
     port: value.API_PORT,
@@ -213,6 +233,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl: value.DATABASE_URL,
     authDatabaseUrl: value.AUTH_DATABASE_URL,
     jwtSecret: value.JWT_SECRET,
+    credentialKey,
     accessTtlSeconds: value.ACCESS_TOKEN_TTL_SECONDS,
     refreshTtlDays: value.REFRESH_TOKEN_TTL_DAYS,
     cookieDomain: value.COOKIE_DOMAIN ? value.COOKIE_DOMAIN : undefined,

@@ -13,6 +13,8 @@ function env(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
     DATABASE_URL: 'postgres://x:y@127.0.0.1:5432/vaani_test',
     AUTH_DATABASE_URL: 'postgres://x:y@127.0.0.1:5432/vaani_test',
     JWT_SECRET: secret,
+    // Required for a production boot since Phase 6D; the transport gates are checked after it.
+    CREDENTIAL_ENCRYPTION_KEY: 'dmFhbmkgdGVzdCBjcmVkZW50aWFsIGtleSAwMDAwMDA=',
     ...overrides,
   } as NodeJS.ProcessEnv;
 }

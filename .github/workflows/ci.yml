@@ -55,6 +55,7 @@ jobs:
         run: |
           app="$(openssl rand -hex 16)"
           auth="$(openssl rand -hex 16)"
+          cred="$(openssl rand -base64 32)"
           cat > .env <<EOF
           NODE_ENV=test
           DEV_DB_PORT=5432
@@ -67,6 +68,7 @@ jobs:
           ADMIN_DATABASE_URL=postgres://postgres:${CI_PG_PASSWORD}@127.0.0.1:5432/vaani_ci
           DATABASE_URL=postgres://vaani_app:${app}@127.0.0.1:5432/vaani_ci
           AUTH_DATABASE_URL=postgres://vaani_auth:${auth}@127.0.0.1:5432/vaani_ci
+          CREDENTIAL_ENCRYPTION_KEY=${cred}
           WEB_ORIGIN=http://localhost:3000
           COOKIE_SECURE=false
           MAIL_TRANSPORT=file

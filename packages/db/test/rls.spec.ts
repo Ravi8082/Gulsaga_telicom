@@ -262,8 +262,8 @@ async function seed(): Promise<void> {
   );
   await admin.query(
     `INSERT INTO webhook_endpoints (id, organization_id, url, secret, created_by) VALUES
-       ($1, $3, 'https://hooks.vaani.test/a', 'fixture-secret-a', $5),
-       ($2, $4, 'https://hooks.vaani.test/b', 'fixture-secret-b', $6)`,
+       ($1, $3, 'https://hooks.vaani.test/a', 'v1.cmllZGl2ZWQtaXYtMDEmaGVhZA.AAAAAAAAAAAAAAAAAAAAAA.Y2lwaGVydGV4dC1h', $5),
+       ($2, $4, 'https://hooks.vaani.test/b', 'v1.cmllZGl2ZWQtaXYtMDImaGVhZA.BBBBBBBBBBBBBBBBBBBBBB.Y2lwaGVydGV4dC1i', $6)`,
     [HOOK_A, HOOK_B, ORG_A, ORG_B, U_A, U_B],
   );
   await admin.query(
@@ -797,6 +797,28 @@ describe('Phase 2 append-only grants', () => {
     // The log is still append-only for everything else: no workspace may delete an attempt.
     const del = await denied('DELETE FROM webhook_deliveries WHERE id = $1', [DELIVERY_A]);
     expect(del).toMatchObject({ code: '42501' });
+  });
+
+  // Phase 6D: 0025 declares the shape of a stored signing secret. The constraint is NOT
+  // VALID because pre-existing rows are converted by `npm run credentials:encrypt -- --apply`,
+  // but it is enforced on every new INSERT — a code path that forgot to encrypt cannot pass.
+  it('webhook_endpoints refuses a plaintext signing secret and accepts a sealed envelope', async () => {
+    const plaintext = await denied(
+      `INSERT INTO webhook_endpoints (organization_id, url, secret, created_by)
+       VALUES ($1, 'https://hooks.vaani.test/plain', 'not-encrypted', $2)`,
+      [ORG_A, U_A],
+    );
+    expect(plaintext).toMatchObject({ code: '23514' });
+
+    const sealed = await withTenant(ORG_A, U_A, async (c) => {
+      const r = await c.query(
+        `INSERT INTO webhook_endpoints (organization_id, url, secret, created_by)
+         VALUES ($1, 'https://hooks.vaani.test/sealed', $2, $3) RETURNING id`,
+        [ORG_A, 'v1.aXYtMDEyMzQ1Njc4OQ.AAAAAAAAAAAAAAAAAAAAAA.c2VhbGVkLXNlY3JldA', U_A],
+      );
+      return r.rowCount ?? -1;
+    });
+    expect(sealed).toBe(1);
   });
 });
 

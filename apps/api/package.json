@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "retention": "node --require ts-node/register/transpile-only src/retention-cli.ts",
+    "credentials": "node --require ts-node/register/transpile-only src/credentials-cli.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest --runInBand --passWithNoTests"
   },

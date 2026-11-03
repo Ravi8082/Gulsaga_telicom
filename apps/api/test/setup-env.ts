@@ -65,6 +65,9 @@ process.env.VAANI_TEST_ADMIN_URL = withDatabase(configuredAdmin, dbName);
 process.env.DATABASE_URL = withDatabase(required('DATABASE_URL'), dbName);
 process.env.AUTH_DATABASE_URL = withDatabase(required('AUTH_DATABASE_URL'), dbName);
 process.env.JWT_SECRET = 'test-only-secret-not-used-outside-jest-0000000000000000000000000000';
+// 32 bytes of base64, decodeable by parseCredentialKey. The suites that need the *absence* of
+// a key build their own AppConfig rather than clearing the environment.
+process.env.CREDENTIAL_ENCRYPTION_KEY = 'dmFhbmkgdGVzdCBjcmVkZW50aWFsIGtleSAwMDAwMDA=';
 process.env.MAILBOX_DIR = 'var/mailbox-test';
 process.env.RECORDING_DIR = 'var/recordings-test';
 process.env.REDIS_URL = '';
