@@ -286,6 +286,9 @@ npm run verify                exit 0   →  typecheck + 306 tests + build + lice
   license:check               exit 0   →  676 packages, approved exceptions only
 ```
 
+CI run 41605021518 for `8e5422f` passed all four jobs on PostgreSQL 16 (typecheck/test/build/licence,
+Android, dependency advisories, image build).
+
 Not claimed: no Android change, no hosted-vendor adapter, and no real Whisper server was run in this session —
 the transport is proven against a stubbed receiver, exactly like the webhook tests in §3.1. To switch it on,
 run a compatible server inside your network and set `CALL_AI_PROVIDER=whisper` and `WHISPER_BASE_URL`. The
