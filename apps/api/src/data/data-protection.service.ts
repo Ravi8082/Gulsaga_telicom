@@ -291,6 +291,16 @@ export class DataProtectionService {
         `SELECT id, form_id, lead_id, outcome, detail, name, phone_e164, created_at
          FROM lead_form_submissions WHERE organization_id = $1 ORDER BY created_at`,
       );
+      const incentiveRules = await collect(
+        'incentiveRules',
+        `SELECT id, name, description, metric, is_active, created_by, created_at, updated_at
+         FROM incentive_rules WHERE organization_id = $1 ORDER BY created_at`,
+      );
+      const incentiveRuleVersions = await collect(
+        'incentiveRuleVersions',
+        `SELECT id, rule_id, version, tiers, cap_inr, effective_from, created_by, created_at
+         FROM incentive_rule_versions WHERE organization_id = $1 ORDER BY created_at`,
+      );
 
       const orgRow = organization.rows[0] ?? null;
       const slug =
@@ -329,6 +339,8 @@ export class DataProtectionService {
         erasureRequests,
         leadForms,
         leadFormSubmissions,
+        incentiveRules,
+        incentiveRuleVersions,
       };
 
       const rowCount = [
@@ -355,6 +367,8 @@ export class DataProtectionService {
         erasureRequests,
         leadForms,
         leadFormSubmissions,
+        incentiveRules,
+        incentiveRuleVersions,
       ].reduce((total, rows) => total + rows.length, 0);
 
       await this.audit.record(client, orgId, {

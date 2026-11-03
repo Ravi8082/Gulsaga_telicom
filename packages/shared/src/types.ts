@@ -12,6 +12,7 @@ import type {
   CampaignStatus,
   ErasureRequestStatus,
   FollowUpChannel,
+  IncentiveMetric,
   LeadOutcome,
   LeadPriority,
   LeadSourceKey,
@@ -692,6 +693,9 @@ export interface OrganizationDataExport {
   /** Form definitions are exported without their public token. */
   leadForms: Record<string, unknown>[];
   leadFormSubmissions: Record<string, unknown>[];
+  /** Rule definitions and every frozen version behind them. */
+  incentiveRules: Record<string, unknown>[];
+  incentiveRuleVersions: Record<string, unknown>[];
 }
 
 // ------------------------------------------------------------------- Phase 5D
@@ -774,4 +778,86 @@ export interface PublicLeadForm {
 
 export interface PublicLeadFormResult {
   message: string;
+}
+
+// ------------------------------------------------------------------- Phase 6B
+/** One slab of a rule. `fromUnits` is inclusive, `toUnits` exclusive; only the
+ *  last slab may leave `toUnits` null, so the slabs cover every unit count. */
+export interface IncentiveTier {
+  fromUnits: number;
+  toUnits: number | null;
+  ratePerUnitInr: number;
+}
+
+export interface IncentiveRuleVersion {
+  version: number;
+  tiers: IncentiveTier[];
+  capInr: number | null;
+  /** The first day this version may be used for a period. */
+  effectiveFrom: string;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface IncentiveRuleRow {
+  id: string;
+  name: string;
+  description: string | null;
+  metric: IncentiveMetric;
+  isActive: boolean;
+  versionCount: number;
+  currentVersion: IncentiveRuleVersion | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IncentiveRuleDetail extends IncentiveRuleRow {
+  versions: IncentiveRuleVersion[];
+}
+
+export interface IncentiveMetricTotals {
+  calls: number;
+  connectedCalls: number;
+  talkMinutes: number;
+  wonLeads: number;
+}
+
+export interface IncentiveLine {
+  ruleId: string;
+  ruleName: string;
+  metric: IncentiveMetric;
+  version: number;
+  units: number;
+  /** What the slabs produced before the cap. */
+  rawAmountInr: number;
+  amountInr: number;
+  capApplied: boolean;
+}
+
+export interface IncentiveMemberPreview extends IncentiveMetricTotals {
+  userId: string;
+  name: string;
+  roleKey: string | null;
+  lines: IncentiveLine[];
+  totalInr: number;
+}
+
+export interface IncentivePreviewRule {
+  ruleId: string;
+  name: string;
+  metric: IncentiveMetric;
+  version: number;
+  tiers: IncentiveTier[];
+  capInr: number | null;
+}
+
+/** An estimate for a period. It is computed on request and never stored, so
+ *  there is no payout object, invoice or ledger row behind it. */
+export interface IncentivePreview {
+  from: string;
+  to: string;
+  timezone: string;
+  rules: IncentivePreviewRule[];
+  members: IncentiveMemberPreview[];
+  totalInr: number;
 }

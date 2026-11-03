@@ -102,6 +102,12 @@ const SUBMISSION_B = 'c6000000-0000-4000-8000-00000000000b';
 const FORM_A_TOKEN = `lf_${'a'.repeat(32)}`;
 const FORM_B_TOKEN = `lf_${'b'.repeat(32)}`;
 
+// Phase 6B fixtures: one versioned incentive rule per organization.
+const RULE_A = 'c7000000-0000-4000-8000-00000000000a';
+const RULE_B = 'c8000000-0000-4000-8000-00000000000b';
+const VERSION_A = 'c9000000-0000-4000-8000-00000000000a';
+const VERSION_B = 'ca000000-0000-4000-8000-00000000000b';
+
 const LEAD_A_PHONE_E164 = '+919876543210';
 const LEAD_B_PHONE_E164 = '+919123456780';
 
@@ -380,6 +386,22 @@ async function seed(): Promise<void> {
       LEAD_A_PHONE_E164,
       LEAD_B_PHONE_E164,
     ],
+  );
+
+  await admin.query(
+    `INSERT INTO incentive_rules (id, organization_id, name, metric, created_by)
+     VALUES
+       ($1, $3, 'Fixture rule A', 'connected_calls', $5),
+       ($2, $4, 'Fixture rule B', 'won_leads', $6)`,
+    [RULE_A, RULE_B, ORG_A, ORG_B, U_A, U_B],
+  );
+  await admin.query(
+    `INSERT INTO incentive_rule_versions
+       (id, organization_id, rule_id, version, tiers, cap_inr, effective_from, created_by)
+     VALUES
+       ($1, $3, $5, 1, '[{"fromUnits":0,"toUnits":null,"ratePerUnitInr":100}]'::jsonb, 5000, '2020-01-01', $7),
+       ($2, $4, $6, 1, '[{"fromUnits":0,"toUnits":null,"ratePerUnitInr":200}]'::jsonb, NULL, '2020-01-01', $8)`,
+    [VERSION_A, VERSION_B, ORG_A, ORG_B, RULE_A, RULE_B, U_A, U_B],
   );
 }
 
@@ -1425,5 +1447,81 @@ describe('Phase 6A lead forms', () => {
     const grantees = await functionGrantees('public_lead_form_lookup');
     expect(grantees).toContain('vaani_app');
     expect(grantees).not.toContain('PUBLIC');
+  });
+});
+
+describe('Phase 6B incentive rules', () => {
+  it('fails closed with no org context', async () => {
+    await withTenant(null, null, async (c) => {
+      expect(await countRows(c, 'incentive_rules')).toBe(0);
+      expect(await countRows(c, 'incentive_rule_versions')).toBe(0);
+    });
+  });
+
+  it('each organization sees only its own rules and versions', async () => {
+    await withTenant(ORG_A, U_A, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM incentive_rules', [])).toEqual([RULE_A]);
+      expect(await idsOf(c, 'SELECT id FROM incentive_rule_versions', [])).toEqual([VERSION_A]);
+    });
+    await withTenant(ORG_B, U_B, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM incentive_rules', [])).toEqual([RULE_B]);
+      expect(await idsOf(c, 'SELECT id FROM incentive_rule_versions', [])).toEqual([VERSION_B]);
+    });
+  });
+
+  it('rejects a rule written into another organization', async () => {
+    const err = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query(
+          `INSERT INTO incentive_rules (organization_id, name, metric, created_by)
+           VALUES ($1, 'Cross org rule', 'won_leads', $2)`,
+          [ORG_B, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '42501' });
+  });
+
+  it('keeps a version immutable for the tenant role', async () => {
+    const updateErr = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query('UPDATE incentive_rule_versions SET cap_inr = 1 WHERE id = $1', [VERSION_A])
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(updateErr).toMatchObject({ code: '42501' });
+
+    const deleteErr = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query('DELETE FROM incentive_rule_versions WHERE id = $1', [VERSION_A])
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(deleteErr).toMatchObject({ code: '42501' });
+  });
+
+  it('stamps won_at once and leaves it alone after later edits', async () => {
+    await admin.query("UPDATE leads SET status = 'won' WHERE id = $1", [LEAD_A]);
+    const stamped = await admin.query<{ won_at: Date | null }>(
+      'SELECT won_at FROM leads WHERE id = $1',
+      [LEAD_A],
+    );
+    const wonAt = stamped.rows[0]?.won_at;
+    expect(wonAt).toBeInstanceOf(Date);
+
+    await admin.query("UPDATE leads SET name = 'Lead A renamed' WHERE id = $1", [LEAD_A]);
+    const after = await admin.query<{ won_at: Date | null }>(
+      'SELECT won_at FROM leads WHERE id = $1',
+      [LEAD_A],
+    );
+    expect(after.rows[0]?.won_at?.toISOString()).toBe(wonAt?.toISOString());
+
+    await admin.query("UPDATE leads SET status = 'open' WHERE id = $1", [LEAD_A]);
+    const reopened = await admin.query<{ won_at: Date | null }>(
+      'SELECT won_at FROM leads WHERE id = $1',
+      [LEAD_A],
+    );
+    expect(reopened.rows[0]?.won_at).toBeNull();
   });
 });

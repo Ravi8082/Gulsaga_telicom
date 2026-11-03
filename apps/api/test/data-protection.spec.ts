@@ -178,7 +178,7 @@ describe('phase 5C: data export and right-to-erasure', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
 
     const bundle = response.body as OrganizationDataExport;
-    expect(bundle.meta.version).toBe(2);
+    expect(bundle.meta.version).toBe(3);
     expect(bundle.meta.organizationId).toBe(owner.org.id);
     expect(bundle.meta.truncated).toEqual([]);
     expect(bundle.organization).toMatchObject({ id: owner.org.id });

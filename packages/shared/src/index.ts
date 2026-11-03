@@ -3,6 +3,7 @@
 
 export * from './constants';
 export * from './i18n';
+export * from './incentives';
 export * from './permissions';
 export * from './phone';
 export * from './plans';

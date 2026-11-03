@@ -25,6 +25,7 @@ import { DevicesModule } from './devices/devices.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { HealthModule } from './health/health.module';
 import { ImportsModule } from './imports/imports.module';
+import { IncentivesModule } from './incentives/incentives.module';
 import { InsightsModule } from './insights/insights.module';
 import { LeadFormsModule } from './lead-forms/lead-forms.module';
 import { LeadsModule } from './leads/leads.module';
@@ -59,6 +60,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     FollowUpsModule,
     CampaignsModule,
     InsightsModule,
+    IncentivesModule,
     DashboardsModule,
     DevicesModule,
     ImportsModule,

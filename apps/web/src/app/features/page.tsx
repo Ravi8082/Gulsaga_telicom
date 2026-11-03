@@ -103,11 +103,12 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
       {
         name: 'Incentive tracking',
         phase: 'Phase 6',
-        live: false,
-        body: 'Payout rules as configuration with an effective date, so an agent can see exactly how their month computed.',
+        live: true,
+        body: 'Versioned rules turn connected calls, talk minutes and won leads into a rupee estimate an agent can see for any period. Nothing is paid out.',
         points: [
-          'Rules cannot be edited retroactively',
-          'Every payout line traces to a rule version',
+          'Every change adds a version; saved versions cannot be edited or deleted',
+          'A version applies from its effective date and earlier periods keep theirs',
+          'Estimates are computed on request — there is no payout or ledger entry',
         ],
       },
     ],

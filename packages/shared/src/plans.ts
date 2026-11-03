@@ -66,7 +66,7 @@ export const PLANS: readonly Plan[] = [
       'Planned — automatic follow-up sequences',
       'Planned — AI transcription and draft wrap-ups (no provider configured)',
       'Planned — private AI coach for agents',
-      'Planned — incentive tracking with versioned rules',
+      'Incentive estimates from versioned rules (no payouts)',
     ],
     limits: {
       minSeats: 5,

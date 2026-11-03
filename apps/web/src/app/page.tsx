@@ -77,7 +77,7 @@ const ROADMAP = [
   { label: 'Hosted lead forms and tenant API keys', phase: 'Phases 5–6 · live' },
   { label: 'AI transcripts and summaries', phase: 'Phase 4 · provider off' },
   { label: 'Email sync and templates', phase: 'Phase 6' },
-  { label: 'Incentive rules engine', phase: 'Phase 6' },
+  { label: 'Incentive rules engine', phase: 'Phase 6 · live (estimates only)' },
   { label: 'WhatsApp Business platform', phase: 'Phase 6' },
   { label: 'Self-serve billing', phase: 'Phase 7' },
 ];
@@ -85,7 +85,7 @@ const ROADMAP = [
 const HOME_FAQ = [
   {
     question: 'Is Vaani CRM a finished product I can buy today?',
-    answer: `Not all of it, and this page says which parts. Live today: authentication, organizations and roles, leads and pipeline, CSV import, the Android call queue and call-log sync, dashboards, follow-up email, campaign distribution, QA scorecards, webhooks, tenant API keys and hosted lead forms. Not live: AI transcription until a provider is configured, WhatsApp and SMS sending, cloud telephony, incentives, ad-platform lead capture and self-serve billing. The build map on the features page carries a phase on every module.`,
+    answer: `Not all of it, and this page says which parts. Live today: authentication, organizations and roles, leads and pipeline, CSV import, the Android call queue and call-log sync, dashboards, follow-up email, campaign distribution, QA scorecards, webhooks, tenant API keys, hosted lead forms and incentive estimates from versioned rules. Not live: AI transcription until a provider is configured, WhatsApp and SMS sending, cloud telephony, payroll payouts, ad-platform lead capture and self-serve billing. The build map on the features page carries a phase on every module.`,
   },
   {
     question: 'Why per-seat pricing instead of per-number or per-minute?',

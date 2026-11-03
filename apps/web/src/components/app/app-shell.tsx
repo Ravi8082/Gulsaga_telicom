@@ -70,9 +70,13 @@ const WORKSPACE: NavItem[] = [
     permissions: [PERMISSIONS.REPORTS_VIEW, PERMISSIONS.CALLS_VIEW_ALL],
   },
   { href: '/app/tasks', key: 'nav.tasks', anyPermission: LEAD_VIEWS },
+  {
+    href: '/app/incentives',
+    key: 'nav.incentives',
+    permission: PERMISSIONS.INCENTIVES_VIEW,
+  },
   { href: '/app', key: 'nav.conversations', comingSoon: true },
   { href: '/app', key: 'nav.quotations', comingSoon: true },
-  { href: '/app', key: 'nav.incentives', comingSoon: true },
   { href: '/app', key: 'nav.performance', comingSoon: true },
   { href: '/app', key: 'nav.aiCoach', comingSoon: true },
 ];

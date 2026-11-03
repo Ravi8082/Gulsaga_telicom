@@ -525,9 +525,30 @@ Gaps in this slice:
   cookies; every authenticated mutation still requires the double-submit token.
 - Erasure blanks `lead_form_submissions.name` and `phone_e164` before deleting the lead. The export bundle
   includes lead forms and submissions but deliberately omits the tokens, so a downloaded copy cannot mint
-  working links. Submissions have no retention window of their own yet (see §14).
+  working links. Submissions have no retention window of their own yet (see §15).
 
-## 14. Known risks still open
+## 14. Incentive estimates (Phase 6B)
+
+- The permission split is deliberate: `incentives.view` is held by every call-facing role (agent through
+  owner), while `incentives.manage` is held only by owner and admin. A team lead can see the numbers but
+  cannot set the rates.
+- The preview scope reuses the lead permissions: `leads.view.all` returns the workspace, `leads.view.team`
+  returns the caller's own team, and an agent-only caller gets exactly one row — themselves. There is no
+  separate "incentives scope" that could drift from the lead scope.
+- The query joins the caller's organization on every table and runs inside `withTenant`, so RLS is still the
+  boundary. The estimate is computed in the request, not cached and not written anywhere; no payout, ledger,
+  invoice or export row exists for it.
+- Rules and versions are tenant-scoped with composite foreign keys and `ENABLE` + `FORCE` RLS. Versions are
+  `SELECT`/`INSERT` only for `vaani_app`: even a compromised API process cannot rewrite a rate that was used
+  for a past period.
+- Money maths lives in one place (`computeIncentive`) with unit tests for slab boundaries, fractional units,
+  caps and paise rounding. The API rejects non-contiguous slabs, more than six slabs, an open slab that is
+  not last, caps above ₹1 crore, ranges longer than 366 days and a version dated on or before the latest
+  one, so a past estimate's rate cannot be silently replaced.
+- Activity is not personal surveillance: the estimate reads only call outcome/duration/day and the lead's win
+  timestamp and owner. It does not read transcripts, QA notes, locations or message bodies.
+
+## 15. Known risks still open
 
 1. The CSP ships on both origins, but `script-src` still carries `'unsafe-inline'` (see section 7). Until
    Next supports a nonce without forcing dynamic rendering, an injected inline `<script>` in the web app is
@@ -604,3 +625,8 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
     deleted or its lead is erased (which blanks the name and phone). A duplicate submission has no lead to
     erase, so its name and phone stay until the form is deleted. Decide whether a sweep is needed before a
     long pilot.
+26. **An incentive estimate is a projection, not evidence.** It is recomputed from live rows every time it
+    is opened, so editing a call, moving a stage or reassigning a lead changes past periods. `won_at` records
+    only the current win: a lead that is reopened and won again loses the earlier timestamp, and the win
+    follows the current owner rather than whoever closed it. Take a copy of the screen before payroll if a
+    signed-off number is required; there is no snapshot table by design in this phase.

@@ -151,6 +151,25 @@ re-creating those endpoints.
 - A token is a bearer link. To rotate it, delete the form and create a new one; there is no in-place rotation
   in this phase.
 
+### Incentive estimates (Phase 6B)
+
+- Owners and admins manage rules in **Workspace → Incentives**. An agent sees only their own estimate; a
+  team lead sees their team; a manager and above see the workspace. The period defaults to the current month
+  in the workspace timezone and can be any range up to 366 days.
+- A rule pays on one metric: connected calls, talk minutes or won leads. Rate slabs are contiguous from 0 and
+  the last is open-ended ("No limit"). The cap, if any, applies after the slabs, per person per period.
+- Changing rates always adds a version. Saved versions cannot be edited or deleted, so fix a mistake by adding
+  a corrected version with a later effective date; a version dated today changes today's estimate onward, not
+  earlier periods.
+- Pausing a rule removes it from every preview immediately and keeps its versions for history. Resuming
+  brings it back with the same version timeline.
+- Nothing is paid out. The estimate is computed per request; no payout, ledger or invoice row is written.
+  Close a period by capturing the screen before payroll if a signed-off figure is needed.
+- Inspect rules from a shell:
+  `npm run db:query -- "select r.name, r.metric, r.is_active, v.version, v.tiers, v.cap_inr, v.effective_from from incentive_rules r join incentive_rule_versions v on v.rule_id = r.id order by r.created_at, v.version"`.
+  A `won_leads` number outside expectations usually means the lead's `won_at` moved — check
+  `select name, status, won_at, owner_user_id from leads where organization_id = '…' and status = 'won'`.
+
 ### Browsing the database
 
 `npm run db:query` is the zero-setup way to read the data: no arguments lists every table with its row

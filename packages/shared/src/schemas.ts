@@ -12,12 +12,19 @@ import {
   CAMPAIGN_ASSIGNMENT_MODES,
   CAMPAIGN_MAX_LEADS,
   FOLLOW_UP_CHANNELS,
+  INCENTIVE_MAX_CAP_INR,
+  INCENTIVE_MAX_RATE_PER_UNIT_INR,
+  INCENTIVE_METRICS,
+  INCENTIVE_PREVIEW_MAX_DAYS,
   LEAD_OUTCOMES,
   LEAD_PRIORITIES,
   LEAD_SOURCE_KEYS,
   LEAD_STATUSES,
   MANUAL_CALL_SOURCES,
   MAX_API_KEY_NAME_LENGTH,
+  MAX_INCENTIVE_RULE_DESCRIPTION_LENGTH,
+  MAX_INCENTIVE_RULE_NAME_LENGTH,
+  MAX_INCENTIVE_TIERS,
   MAX_LEAD_FORM_DESCRIPTION_LENGTH,
   MAX_LEAD_FORM_HEADLINE_LENGTH,
   MAX_LEAD_FORM_NAME_LENGTH,
@@ -36,6 +43,7 @@ import {
 } from './constants';
 import { ASSIGNABLE_ROLES } from './permissions';
 import { toIndianE164 } from './phone';
+import { tiersAreContiguous } from './incentives';
 
 const COMMON_PASSWORDS = new Set([
   'password1234',
@@ -823,3 +831,84 @@ export const publicLeadFormSubmissionSchema = z.object({
 });
 
 export type PublicLeadFormSubmissionInput = z.infer<typeof publicLeadFormSubmissionSchema>;
+
+// ------------------------------------------------------------------- Phase 6B
+const incentiveTierSchema = z.object({
+  fromUnits: z.coerce.number().int().min(0).max(1_000_000),
+  /** `null` only on the final slab: it stays open-ended. */
+  toUnits: z.coerce.number().int().min(1).max(1_000_001).nullable(),
+  ratePerUnitInr: z.coerce.number().min(0).max(INCENTIVE_MAX_RATE_PER_UNIT_INR),
+});
+
+const incentiveTiersSchema = z
+  .array(incentiveTierSchema)
+  .min(1, 'Add at least one slab')
+  .max(MAX_INCENTIVE_TIERS, `Use at most ${MAX_INCENTIVE_TIERS} slabs`)
+  .refine(
+    tiersAreContiguous,
+    'Slabs must start at 0, meet without gaps or overlaps, and the last one must stay open-ended',
+  );
+
+const incentiveCapSchema = z.coerce
+  .number()
+  .min(0)
+  .max(INCENTIVE_MAX_CAP_INR)
+  .nullable()
+  .optional();
+
+export const createIncentiveRuleSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Name the rule')
+    .max(
+      MAX_INCENTIVE_RULE_NAME_LENGTH,
+      `Use ${MAX_INCENTIVE_RULE_NAME_LENGTH} characters or fewer`,
+    ),
+  description: blankToUndefined(MAX_INCENTIVE_RULE_DESCRIPTION_LENGTH),
+  metric: z.enum(INCENTIVE_METRICS),
+  tiers: incentiveTiersSchema,
+  capInr: incentiveCapSchema,
+  effectiveFrom: daySchema,
+});
+
+export const addIncentiveRuleVersionSchema = z.object({
+  tiers: incentiveTiersSchema,
+  capInr: incentiveCapSchema,
+  effectiveFrom: daySchema,
+});
+
+export const updateIncentiveRuleSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Name the rule')
+      .max(
+        MAX_INCENTIVE_RULE_NAME_LENGTH,
+        `Use ${MAX_INCENTIVE_RULE_NAME_LENGTH} characters or fewer`,
+      ),
+    description: blankToNull(MAX_INCENTIVE_RULE_DESCRIPTION_LENGTH),
+    isActive: z.boolean(),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'Nothing to update');
+
+export const incentivePreviewQuerySchema = z
+  .object({
+    from: daySchema.optional(),
+    to: daySchema.optional(),
+  })
+  .refine(
+    (value) =>
+      !value.from ||
+      !value.to ||
+      (Date.parse(value.from) <= Date.parse(value.to) &&
+        (Date.parse(value.to) - Date.parse(value.from)) / 86_400_000 <= INCENTIVE_PREVIEW_MAX_DAYS),
+    `Choose a range of up to ${INCENTIVE_PREVIEW_MAX_DAYS} days, starting before it ends`,
+  );
+
+export type CreateIncentiveRuleInput = z.infer<typeof createIncentiveRuleSchema>;
+export type AddIncentiveRuleVersionInput = z.infer<typeof addIncentiveRuleVersionSchema>;
+export type UpdateIncentiveRuleInput = z.infer<typeof updateIncentiveRuleSchema>;
+export type IncentivePreviewQuery = z.infer<typeof incentivePreviewQuerySchema>;

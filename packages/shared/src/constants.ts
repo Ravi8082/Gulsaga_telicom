@@ -568,7 +568,7 @@ export const MAX_ERASURE_REASON_LENGTH = 1000;
 export const ERASURE_REQUEST_LIST_LIMIT = 200;
 
 /** Bumped when the export bundle's shape changes so consumers can branch safely. */
-export const DATA_EXPORT_VERSION = 2;
+export const DATA_EXPORT_VERSION = 3;
 /** Per-table ceiling; the bundle names any table that was cut in `meta.truncated`. */
 export const DATA_EXPORT_ROW_LIMIT = 20000;
 
@@ -602,3 +602,23 @@ export const MAX_LEAD_FORM_HEADLINE_LENGTH = 120;
 export const MAX_LEAD_FORM_DESCRIPTION_LENGTH = 500;
 export const MAX_LEAD_FORM_SUCCESS_MESSAGE_LENGTH = 300;
 export const LEAD_FORM_SUBMISSIONS_LIMIT = 20;
+
+// ------------------------------------------------------------------- Phase 6B
+/** Metrics an incentive rule can be written against. Every one is computed from
+ *  call and lead records; nothing here is entered by hand. */
+export const INCENTIVE_METRICS = ['connected_calls', 'talk_minutes', 'won_leads'] as const;
+export type IncentiveMetric = (typeof INCENTIVE_METRICS)[number];
+
+export const INCENTIVE_METRIC_LABELS: Record<IncentiveMetric, string> = {
+  connected_calls: 'Connected calls',
+  talk_minutes: 'Talk minutes',
+  won_leads: 'Won leads',
+};
+
+export const MAX_INCENTIVE_RULE_NAME_LENGTH = 80;
+export const MAX_INCENTIVE_RULE_DESCRIPTION_LENGTH = 400;
+export const MAX_INCENTIVE_TIERS = 6;
+export const INCENTIVE_MAX_RATE_PER_UNIT_INR = 100_000;
+export const INCENTIVE_MAX_CAP_INR = 10_000_000;
+/** A preview never spans more than a year, so a typo cannot scan the call table forever. */
+export const INCENTIVE_PREVIEW_MAX_DAYS = 366;

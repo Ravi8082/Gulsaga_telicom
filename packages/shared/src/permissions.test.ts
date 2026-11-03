@@ -56,6 +56,7 @@ describe('permissionsForRole', () => {
       PERMISSIONS.CALLS_VIEW_OWN,
       PERMISSIONS.RECORDINGS_UPLOAD,
       PERMISSIONS.RECORDINGS_LISTEN,
+      PERMISSIONS.INCENTIVES_VIEW,
     ]);
     expect(roleHasPermission('agent', PERMISSIONS.CALLS_VIEW_TEAM)).toBe(false);
     expect(roleHasPermission('agent', PERMISSIONS.MEMBERS_INVITE)).toBe(false);

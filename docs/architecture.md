@@ -206,13 +206,34 @@ The hosted page renders without the marketing header and footer ([hide-on-embed.
 so it can sit inside an `<iframe>`; CORS for `/api/v1/public/lead-forms/` reflects any origin without
 credentials, while every other path keeps the exact `WEB_ORIGIN` with credentials.
 
+### Incentive estimates (Phase 6B)
+
+An incentive rule is a named metric (`connected_calls`, `talk_minutes` or `won_leads`) with immutable
+versions. Each version carries rate slabs, an optional cap and an `effective_from` day. The rule header holds
+only the name, description, metric, active flag and audit timestamps; changing the money always adds a
+version, and the app role has `SELECT`/`INSERT` on versions with no `UPDATE` or `DELETE`.
+
+For a period, the version that applies is the latest one whose `effective_from` is on or before the period
+end, so a version dated tomorrow leaves today's estimate on yesterday's rates. Versions are also strictly
+ordered: a new one must be dated after the latest, so a saved version can never be backdated into a period
+that was already estimated on an older rate (`422`). Slabs are contiguous from 0
+and the last is open-ended; `computeIncentive` pays each whole unit at the slice it falls in, applies the cap
+afterwards and rounds to paise. `won_leads` attribution comes from `leads.won_at`, stamped by a trigger when
+a lead enters a `won` stage and cleared when it leaves one.
+
+The preview is computed on request, never stored: calls are counted by their start day in the workspace
+timezone, connected outcomes are `connected`, `interested`, `not_interested` and `callback`, talk minutes are
+whole minutes of duration, and wins belong to the lead's current owner. Scope follows the caller's lead
+permission — `leads.view.all` sees the workspace, `leads.view.team` sees their own team, everyone else sees
+themselves — and no payout, invoice or ledger row is created by any of it.
+
 ### Database roles
 
-| Role             | Used by                        | Reach                                                                                                                                                                                                                                                                                                                                                               |
-| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vaani_app`      | tenant data path               | tenant tables only, through RLS policies (Phase 2 adds the sales tables; Phase 3 `calls`, `call_recordings`, `device_push_tokens`; Phase 4 `follow_up_messages`, campaigns and intelligence; Phase 5 `tasks`, `api_keys`, `data_erasure_requests`, `webhook_outbox`; the append-only tables and the no-DELETE tables are not freely mutable — see the grants above) |
-| `vaani_auth`     | identity path (login, refresh) | `users`, `sessions`, `auth_tokens`, plus narrow read policies on `organizations`, `roles`, `invitations` needed to build a session                                                                                                                                                                                                                                  |
-| `vaani_platform` | reserved, unused               | `BYPASSRLS` — no code connects as this role                                                                                                                                                                                                                                                                                                                         |
+| Role             | Used by                        | Reach                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vaani_app`      | tenant data path               | tenant tables only, through RLS policies (Phase 2 adds the sales tables; Phase 3 `calls`, `call_recordings`, `device_push_tokens`; Phase 4 `follow_up_messages`, campaigns and intelligence; Phase 5 `tasks`, `api_keys`, `data_erasure_requests`, `webhook_outbox`; Phase 6 `lead_forms`, `lead_form_submissions`, `incentive_rules` and read/insert-only `incentive_rule_versions`; the append-only tables and the no-DELETE tables are not freely mutable — see the grants above) |
+| `vaani_auth`     | identity path (login, refresh) | `users`, `sessions`, `auth_tokens`, plus narrow read policies on `organizations`, `roles`, `invitations` needed to build a session                                                                                                                                                                                                                                                                                                                                                   |
+| `vaani_platform` | reserved, unused               | `BYPASSRLS` — no code connects as this role                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 The split is enforced by grants in [0007_grants.sql](../packages/db/migrations/0007_grants.sql); the
 identity pool physically cannot read `audit_logs`.
@@ -303,9 +324,14 @@ row `FOR UPDATE` inside one tenant transaction, inserting leads with
   exactly once) and the data-protection panel (organization export + the erasure queue with approve/reject).
   Tasks are gated by `leads.view.*`, API keys by `api_keys.manage`, export by `data.export` and the decision
   buttons by `data.delete`.
-- The sidebar marks conversations, quotations, incentives, performance and AI coach as **Coming soon**
-  rather than linking to empty pages
-  ([app-shell.tsx](../apps/web/src/components/app/app-shell.tsx)).
+- The sidebar marks conversations, quotations, performance and AI coach as **Coming soon** rather than
+  linking to empty pages ([app-shell.tsx](../apps/web/src/components/app/app-shell.tsx)).
+- Phase 6 screens: `/app/lead-forms` (permission `integrations.manage`) creates hosted forms, shows embed and
+  fetch snippets, status, recent submissions and inline delete; `/f/[token]` is the public page rendered
+  without the marketing chrome. `/app/incentives` (permission `incentives.view`) shows a period estimate by
+  person with rule-line breakdowns, plus the rule list; owners and admins (`incentives.manage`) create rules,
+  add versions and pause/resume them. Agents see only their own row, team leads their team, and the page says
+  plainly that no payout is produced.
 - **There is no `middleware.ts`.** `/app/*` is guarded client-side by
   [session.ts](../apps/web/src/lib/session.ts), which reads `/auth/me` and redirects on 401. The API
   guards are the real boundary; the web guard exists to avoid a flash of an empty dashboard.
@@ -452,6 +478,22 @@ the matrix now has a surface: `leads.*`, `leads.export`, `follow_ups.send`, `cam
 - `public_lead_form_lookup(token)` (0026) — the `SECURITY DEFINER` reader described in §3. It is `REVOKE`d
   from PUBLIC and granted only to `vaani_app`; `vaani_auth` cannot call it.
 
+### 6.4 Phase 6B tables
+
+- `incentive_rules` (0027) — the header: name, description, metric (`connected_calls` / `talk_minutes` /
+  `won_leads`), `is_active`, creator and timestamps. It holds no money. The metric is fixed at creation;
+  a different metric is a different rule. `ENABLE` + `FORCE` RLS with the standard tenant policies and the
+  normal `SELECT`/`INSERT`/`UPDATE` grants, because pausing is an edit to the header.
+- `incentive_rule_versions` (0027) — one row per version: `version` (max + 1 inside the same transaction), a
+  JSONB `tiers` array of `{fromUnits, toUnits, ratePerUnitInr}` with `toUnits: null` on the open-ended last
+  slab, `cap_inr`, `effective_from`, creator and timestamp, with `UNIQUE (rule_id, version)` and a composite
+  tenant FK. `effective_from` must be later than the latest version's day; the API refuses anything else
+  with `422` before the insert. The app role may `SELECT` and `INSERT` only — a saved rate can never be
+  rewritten or deleted, which is what makes an old period reproducible.
+- `leads.won_at` (0027) — added next to `status`, backfilled from `updated_at` for leads already won, and
+  maintained by `set_lead_won_at()` on insert and on a status change. `leads_org_won_at_idx` supports the
+  period scan. The win timestamp, not the lead's current `updated_at`, is what the estimate uses.
+
 ## 7. Tooling and environment
 
 - `npm run db:up` starts an **embedded PostgreSQL 17.10** on `DEV_DB_PORT` (default 55432) so a machine
@@ -492,6 +534,9 @@ Stated so nobody mistakes a folder for a capability.
 - **No Gmail/Microsoft reply sync, no cloud telephony or SIP, no inbound call control.** `ACTION_DIAL` is
   still the only thing the phone does, and on-device call recording remains deliberately absent.
 - **No billing checkout and no 2FA/SSO.**
+- **No payout execution.** Phase 6B turns activity into a rupee estimate using versioned rules, but there is
+  no payout record, invoice, deduction, approval step or payroll export. The number on the incentives screen
+  is a projection, and final payouts stay outside the CRM.
 - **No push delivery configuration.** The API stores and rotates FCM tokens and unregisters them on
   sign-out, but no Firebase project exists in this tree, so the Android app reports "push delivery is not
   configured" and relies on local reminders plus manual sync.
@@ -516,7 +561,8 @@ Recordings moved out of that list in Phase 4A: `STORAGE_DRIVER=s3` puts them in 
 (AWS S3 or Cloudflare R2), playback can be a short signed URL, and `npm run recordings:retention` purges
 files past each organization's `data_retention_policies.recording_days`. `local` remains the default driver.
 Tasks, API keys, tenant-wide export, the erasure workflow and durable webhook delivery moved out in Phase 5.
-Hosted lead forms and their public ingest endpoint moved out in Phase 6A.
+Hosted lead forms and their public ingest endpoint moved out in Phase 6A; versioned incentive rules (estimates
+only) moved out in Phase 6B.
 
 `REDIS_URL` is opt-in and switches on the schedulers that stay inert while it is empty: the throttle counters
 move from this process to Redis ([redis.ts](../apps/api/src/common/redis.ts), so replicas share one budget),
