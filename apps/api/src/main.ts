@@ -10,6 +10,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { RECORDING_MAX_BYTES } from '@vaani/shared';
 import { AppModule } from './app.module';
+import { apiCors } from './common/cors';
 import { AllExceptionsFilter } from './common/errors.filter';
 import { JsonLogger } from './common/logger.service';
 import { contentSecurityPolicy } from './common/security-headers';
@@ -44,11 +45,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api/v1/calls', express.raw({ type: 'audio/*', limit: RECORDING_MAX_BYTES }));
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');
-  app.enableCors({
-    origin: config.webOrigin,
-    credentials: true,
-    exposedHeaders: ['x-request-id'],
-  });
+  app.use(apiCors(config));
   if (config.trustProxy) app.set('trust proxy', 1);
   app.useGlobalFilters(new AllExceptionsFilter(logger));
   app.enableShutdownHooks();

@@ -207,9 +207,10 @@ against Redis; several replicas without it each count separately.
 
 ## 7. Transport, headers, CORS
 
-- CORS is enabled only for `WEB_ORIGIN` with credentials
-  ([main.ts:35-38](../apps/api/src/main.ts#L35-L38)). `TRUST_PROXY=false` by default; enabling it sets
-  `trust proxy` to 1 hop, which is what rate limiting and IP hashing depend on.
+- CORS is split by path ([cors.ts](../apps/api/src/common/cors.ts)): `/api/v1/public/lead-forms/` reflects the
+  caller's origin with `credentials: false` and allows only GET/POST, so a hosted form can be embedded on any
+  customer site; every other path allows only `WEB_ORIGIN` with credentials. `TRUST_PROXY=false` by default;
+  enabling it sets `trust proxy` to 1 hop, which is what rate limiting and IP hashing depend on.
 - `helmet` runs with `contentSecurityPolicy: false` and `crossOriginResourcePolicy: same-site`
   ([main.ts:34-38](../apps/api/src/main.ts#L34-L38)); the CSP is written by this project on both origins:
   - API ([security-headers.ts](../apps/api/src/common/security-headers.ts), mounted at
@@ -501,7 +502,32 @@ Gaps in this slice:
   returns only what the drain needs, but it is a cross-tenant surface and belongs in the same review class as
   the retention functions (see §4 and architecture.md).
 
-## 13. Known risks still open
+## 13. Hosted lead forms (Phase 6A)
+
+- The public link is a 24-byte random token (`lf_` plus 32 base64url characters) with a `UNIQUE` constraint.
+  It is a bearer capability: anyone holding it can render this one form and submit to it, and nothing else
+  in the workspace is reachable with it.
+- Lookup goes through `public_lead_form_lookup(token)`, a `SECURITY DEFINER` function granted only to
+  `vaani_app`. It returns a row only when the organization, the form and at least one of the owner/creator
+  pair are active, so pausing the form or losing both people makes the token answer `404` with no partial
+  data. It returns no audit rows, no other forms and no customer records.
+- A submission runs as an ordinary tenant request under `withTenant(...)` with the resolved member as the
+  actor, reusing `LeadsService.create()`. The visitor never supplies an organization, owner, stage or
+  permission. `email`, `company`, `city` and `message` are dropped server-side when the form's toggle is off,
+  so a crafted request cannot smuggle a field the business chose not to collect.
+- Duplicate phone numbers receive the same success message as a new lead; only the team sees `duplicate` in
+  the submission log. That is deliberate anti-enumeration, not a silent failure.
+- A hidden `website` honeypot discards bot submissions with a success response and no writes.
+- Unauthenticated rate limits: 60 form reads and 10 submissions per minute per network. The form is for real
+  enquiries, not bulk imports.
+- CORS reflects any origin only for `/api/v1/public/lead-forms/` and never with credentials. The matching
+  `@AllowAnyOrigin()` CSRF opt-out is scoped to that one POST, which is unauthenticated and accepts no
+  cookies; every authenticated mutation still requires the double-submit token.
+- Erasure blanks `lead_form_submissions.name` and `phone_e164` before deleting the lead. The export bundle
+  includes lead forms and submissions but deliberately omits the tokens, so a downloaded copy cannot mint
+  working links. Submissions have no retention window of their own yet (see §14).
+
+## 14. Known risks still open
 
 1. The CSP ships on both origins, but `script-src` still carries `'unsafe-inline'` (see section 7). Until
    Next supports a nonce without forcing dynamic rendering, an injected inline `<script>` in the web app is
@@ -571,3 +597,10 @@ recordings:retention` or the BullMQ job with `REDIS_URL`).
     erasure has to outlive the person. Anything that already **left** the system stays out there: a receiver
     that was sent the lead keeps its copy, and so does any `.json` export someone downloaded. A data-subject
     response therefore needs the export plus a statement of what left the system.
+24. **A lead form's token is a bearer capability.** There is no CAPTCHA, only a honeypot and a per-network
+    submission limit. Do not paste a form link where it will be scraped if spam becomes a problem; deleting
+    the form and creating a new one rotates the token.
+25. **Lead form submissions have no retention policy of their own.** A row survives until the form is
+    deleted or its lead is erased (which blanks the name and phone). A duplicate submission has no lead to
+    erase, so its name and phone stay until the form is deleted. Decide whether a sweep is needed before a
+    long pilot.

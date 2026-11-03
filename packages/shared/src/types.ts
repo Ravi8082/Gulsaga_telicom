@@ -648,6 +648,7 @@ export interface ErasureRemovalCounts {
   followUps: number;
   tasks: number;
   campaignLinks: number;
+  formSubmissions: number;
 }
 
 export interface ErasureResult {
@@ -688,6 +689,9 @@ export interface OrganizationDataExport {
   webhooks: Record<string, unknown>[];
   webhookDeliveries: Record<string, unknown>[];
   erasureRequests: Record<string, unknown>[];
+  /** Form definitions are exported without their public token. */
+  leadForms: Record<string, unknown>[];
+  leadFormSubmissions: Record<string, unknown>[];
 }
 
 // ------------------------------------------------------------------- Phase 5D
@@ -710,4 +714,64 @@ export interface WebhookOutboxRow {
 export interface WebhookOutboxList {
   counts: Partial<Record<WebhookOutboxStatus, number>>;
   items: WebhookOutboxRow[];
+}
+
+// ------------------------------------------------------------------- Phase 6A
+export interface LeadFormSubmissionRow {
+  id: string;
+  outcome: 'created' | 'duplicate';
+  /** Why a duplicate was not attached, e.g. "A lead with this number already exists". */
+  detail: string | null;
+  name: string | null;
+  phoneE164: string | null;
+  leadId: string | null;
+  createdAt: string;
+}
+
+export interface LeadFormRow {
+  id: string;
+  name: string;
+  /** The public identifier used in the embed snippet. */
+  token: string;
+  stageId: string;
+  stageName: string;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  headline: string | null;
+  description: string | null;
+  successMessage: string;
+  askCompany: boolean;
+  askCity: boolean;
+  askEmail: boolean;
+  askMessage: boolean;
+  isActive: boolean;
+  submissionCount: number;
+  lastSubmittedAt: string | null;
+  createdByName: string | null;
+  /** False when neither the owner nor the creator is still an active member: the
+   *  public endpoint refuses submissions and the settings screen says why. */
+  accepting: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeadFormDetail extends LeadFormRow {
+  recentSubmissions: LeadFormSubmissionRow[];
+}
+
+/** The only form data an unauthenticated visitor may read. */
+export interface PublicLeadForm {
+  name: string;
+  organizationName: string;
+  headline: string | null;
+  description: string | null;
+  successMessage: string;
+  askCompany: boolean;
+  askCity: boolean;
+  askEmail: boolean;
+  askMessage: boolean;
+}
+
+export interface PublicLeadFormResult {
+  message: string;
 }

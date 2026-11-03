@@ -9,6 +9,11 @@ import { StatusBadge } from '@/components/marketing/status-badge';
 
 const LEGEND: { status: IntegrationStatus; meaning: string }[] = [
   {
+    status: 'shipped',
+    meaning:
+      'Built and usable in this build today. You configure it yourself from the workspace; no third-party approval is involved.',
+  },
+  {
     status: 'phase_2',
     meaning:
       'Built as part of the core CRM work in Phase 2: our own signed webhooks and CSV importer. No third-party access required.',
@@ -102,7 +107,7 @@ export default function IntegrationsPage() {
       <CtaBand
         eyebrow="No badge wall"
         title="Built on the connectors we can prove"
-        body="Today you get a signed webhook and a CSV importer that behave the same way every time — which is worth more than twenty logos."
+        body="Today you get a signed webhook, a CSV importer and a hosted lead form that behave the same way every time — which is worth more than twenty logos."
       />
     </>
   );

@@ -18,8 +18,16 @@ export const IS_PUBLIC_KEY = 'vaani:isPublic';
 export const PERMISSIONS_KEY = 'vaani:permissions';
 export const ANY_PERMISSIONS_KEY = 'vaani:anyPermissions';
 export const API_SCOPES_KEY = 'vaani:apiScopes';
+export const ALLOW_ANY_ORIGIN_KEY = 'vaani:allowAnyOrigin';
 
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC_KEY, true);
+
+/**
+ * Opts an unauthenticated endpoint out of the same-origin CSRF check so it can be
+ * called from a customer's own website. Only meaningful together with `@Public()`
+ * and with CORS explicitly opened for the same path in main.ts.
+ */
+export const AllowAnyOrigin = (): MethodDecorator => SetMetadata(ALLOW_ANY_ORIGIN_KEY, true);
 
 export const RequirePermissions = (
   ...permissions: Permission[]

@@ -82,6 +82,7 @@ function RemovalSummary({ removed }: { removed: ErasureRemovalCounts }) {
     `${removed.recordings} recordings`,
     `${removed.followUps} messages`,
     `${removed.tasks} tasks`,
+    `${removed.formSubmissions} form submissions`,
   ].filter((part) => !part.startsWith('0 '));
   return <p className="mt-1 text-xs text-muted">Removed: {parts.join(' · ') || 'nothing left'}</p>;
 }

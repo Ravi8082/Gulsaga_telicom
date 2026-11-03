@@ -127,20 +127,30 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
         ],
       },
       {
-        name: 'Outbound webhooks',
-        phase: 'Phase 2',
+        name: 'Hosted lead forms',
+        phase: 'Phase 6',
         live: true,
-        body: 'Signed HMAC-SHA256 delivery for lead events, with a secret shown once at creation.',
+        body: 'Create a form in the workspace, paste one embed line on your site, and enquiries arrive as leads in the stage and owner you chose.',
         points: [
-          'Delivery is best-effort in-process today',
-          'A management UI and retry queue are not built',
+          'Duplicate phone numbers are not duplicated; the attempt is logged',
+          'A honeypot and per-network rate limits soak up bot traffic',
         ],
       },
       {
-        name: 'Inbound lead API and ad-platform leads',
+        name: 'Outbound webhooks',
+        phase: 'Phase 5',
+        live: true,
+        body: 'Signed HMAC-SHA256 lead events delivered from a durable outbox with retries, and signing secrets encrypted at rest.',
+        points: [
+          'Failed deliveries are retried with backoff instead of vanishing',
+          'The outbox management screen and secret rotation ship in Phase 6',
+        ],
+      },
+      {
+        name: 'Meta and Google lead ads',
         phase: 'Phase 6',
         live: false,
-        body: 'No inbound API, embeddable snippet or Meta/Google adapter code exists yet; only the source labels do.',
+        body: 'Adapter interface is designed, but Meta and Google app access has not been verified, so no sync runs.',
         points: [
           'We publish status, not availability we do not have',
           'See the integrations page for honest labels',

@@ -178,7 +178,7 @@ describe('phase 5C: data export and right-to-erasure', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
 
     const bundle = response.body as OrganizationDataExport;
-    expect(bundle.meta.version).toBe(1);
+    expect(bundle.meta.version).toBe(2);
     expect(bundle.meta.organizationId).toBe(owner.org.id);
     expect(bundle.meta.truncated).toEqual([]);
     expect(bundle.organization).toMatchObject({ id: owner.org.id });
@@ -205,6 +205,12 @@ describe('phase 5C: data export and right-to-erasure', () => {
     expect(text).not.toContain(issued.token);
     expect(bundle.apiKeys[0]).toMatchObject({ name: 'Export probe' });
     expect(bundle.webhooks[0]).toMatchObject({ url: 'https://hooks.vaani.test/crm' });
+
+    // Hosted forms are exported for continuity, but the public token is a credential.
+    for (const form of bundle.leadForms) expect(form).not.toHaveProperty('token');
+    for (const submission of bundle.leadFormSubmissions) {
+      expect(submission).not.toHaveProperty('token');
+    }
 
     const audit = await adminQuery<{ metadata: { rows: number; truncated: unknown[] } }>(
       `SELECT metadata FROM audit_logs WHERE organization_id = $1 AND action = 'data.exported'

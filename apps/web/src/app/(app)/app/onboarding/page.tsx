@@ -1118,14 +1118,14 @@ function LeadSourceStep({ wizard }: { wizard: Wizard }) {
 
   const availability: Partial<Record<LeadSourceKey, string>> = {
     website_form:
-      'Outbound webhooks work today; there is no embeddable form snippet or inbound lead endpoint yet.',
+      'Available now: create a form under Lead forms and paste its embed code on your site. Submissions arrive as leads.',
     csv_import: 'Available now in Leads, under Import.',
-    meta_lead_ads: 'Adapter designed, not connected. Phase 6.',
-    google_lead_forms: 'Adapter designed, not connected. Phase 6.',
+    meta_lead_ads: 'Adapter designed, not connected. Needs verified Meta app access.',
+    google_lead_forms: 'Adapter designed, not connected. Needs verified Google access.',
     indiamart: 'No API access verified yet.',
     justdial: 'No API access verified yet.',
     manual: 'Available now — create a lead from the Leads screen.',
-    api: 'No API keys or inbound lead API are built yet.',
+    api: 'Available now: tenant API keys live in Settings, and lead forms provide the public inbound endpoint.',
   };
 
   return (

@@ -134,6 +134,23 @@ connection. Until the sweep is done, a delivery to an unconverted endpoint fails
 `CREDENTIAL_ENCRYPTION_KEY` in the secret manager, or the stored secrets must be reset by deleting and
 re-creating those endpoints.
 
+### Hosted lead forms (Phase 6A)
+
+- Create and manage forms in **Administration → Lead forms**. The list shows live, paused and "not accepting"
+  states; the last means the owner and creator have both left the workspace and no active member remains as
+  the fallback.
+- The embed code is an `<iframe>` pointing at `<NEXT_PUBLIC_SITE_URL>/f/<token>`; the fetch snippet posts JSON
+  to `<NEXT_PUBLIC_API_URL>/public/lead-forms/<token>/submissions`. Both are copyable from the form card and
+  need no API key.
+- The hosted page reads the form server-side from the API, so the web deployment needs a reachable
+  `NEXT_PUBLIC_API_URL` at runtime, not only at build time.
+- Pausing takes effect immediately for both rendering and submissions. Deleting is permanent and cascades the
+  submission log; erase the lead first if its submission row should be scrubbed instead of dropped.
+- Inspect submissions from a shell:
+  `npm run db:query -- "select created_at, outcome, name, phone_e164 from lead_form_submissions order by created_at desc limit 20"`.
+- A token is a bearer link. To rotate it, delete the form and create a new one; there is no in-place rotation
+  in this phase.
+
 ### Browsing the database
 
 `npm run db:query` is the zero-setup way to read the data: no arguments lists every table with its row

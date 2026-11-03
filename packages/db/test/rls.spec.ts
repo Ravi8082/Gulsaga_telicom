@@ -94,6 +94,14 @@ const OUTBOX_B = 'c2000000-0000-4000-8000-00000000000b';
 const KEY_A_HASH = '41'.repeat(32);
 const KEY_B_HASH = '42'.repeat(32);
 
+// Phase 6A fixtures: one embeddable form per organization and one submission each.
+const FORM_A = 'c3000000-0000-4000-8000-00000000000a';
+const FORM_B = 'c4000000-0000-4000-8000-00000000000b';
+const SUBMISSION_A = 'c5000000-0000-4000-8000-00000000000a';
+const SUBMISSION_B = 'c6000000-0000-4000-8000-00000000000b';
+const FORM_A_TOKEN = `lf_${'a'.repeat(32)}`;
+const FORM_B_TOKEN = `lf_${'b'.repeat(32)}`;
+
 const LEAD_A_PHONE_E164 = '+919876543210';
 const LEAD_B_PHONE_E164 = '+919123456780';
 
@@ -129,6 +137,10 @@ async function seed(): Promise<void> {
   await admin.query('DELETE FROM device_push_tokens WHERE organization_id = ANY($1::uuid[])', [
     ORG_IDS,
   ]);
+  await admin.query('DELETE FROM lead_form_submissions WHERE organization_id = ANY($1::uuid[])', [
+    ORG_IDS,
+  ]);
+  await admin.query('DELETE FROM lead_forms WHERE organization_id = ANY($1::uuid[])', [ORG_IDS]);
   await admin.query('DELETE FROM call_recordings WHERE organization_id = ANY($1::uuid[])', [
     ORG_IDS,
   ]);
@@ -341,6 +353,33 @@ async function seed(): Promise<void> {
        ($1, $3, $5, 'lead.created', $7, '{"event":"lead.created"}'::jsonb),
        ($2, $4, $6, 'lead.created', $8, '{"event":"lead.created"}'::jsonb)`,
     [OUTBOX_A, OUTBOX_B, ORG_A, ORG_B, HOOK_A, HOOK_B, LEAD_A, LEAD_B],
+  );
+
+  await admin.query(
+    `INSERT INTO lead_forms (id, organization_id, name, token, stage_id, owner_user_id, created_by)
+     VALUES
+       ($1, $3, 'Fixture form A', $9,  $5, $7, $7),
+       ($2, $4, 'Fixture form B', $10, $6, $8, $8)`,
+    [FORM_A, FORM_B, ORG_A, ORG_B, STAGE_A_NEW, STAGE_B_NEW, U_A, U_B, FORM_A_TOKEN, FORM_B_TOKEN],
+  );
+  await admin.query(
+    `INSERT INTO lead_form_submissions
+       (id, organization_id, form_id, lead_id, outcome, name, phone_e164)
+     VALUES
+       ($1, $3, $5, $7, 'created', 'Fixture visitor A', $9),
+       ($2, $4, $6, $8, 'created', 'Fixture visitor B', $10)`,
+    [
+      SUBMISSION_A,
+      SUBMISSION_B,
+      ORG_A,
+      ORG_B,
+      FORM_A,
+      FORM_B,
+      LEAD_A,
+      LEAD_B,
+      LEAD_A_PHONE_E164,
+      LEAD_B_PHONE_E164,
+    ],
   );
 }
 
@@ -1316,6 +1355,74 @@ describe('Phase 5 webhook outbox claim (SECURITY DEFINER, 0023 + 0024)', () => {
     expect(err).toMatchObject({ code: '42501' });
 
     const grantees = await functionGrantees('webhook_outbox_claim');
+    expect(grantees).toContain('vaani_app');
+    expect(grantees).not.toContain('PUBLIC');
+  });
+});
+
+describe('Phase 6A lead forms', () => {
+  it('fails closed with no org context', async () => {
+    await withTenant(null, null, async (c) => {
+      expect(await countRows(c, 'lead_forms')).toBe(0);
+      expect(await countRows(c, 'lead_form_submissions')).toBe(0);
+    });
+  });
+
+  it('org B sees only its own form and its own submissions', async () => {
+    await withTenant(ORG_B, U_B, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM lead_forms', [])).toEqual([FORM_B]);
+      expect(await idsOf(c, 'SELECT id FROM lead_form_submissions', [])).toEqual([SUBMISSION_B]);
+    });
+    await withTenant(ORG_A, U_A, async (c) => {
+      expect(await idsOf(c, 'SELECT id FROM lead_forms', [])).toEqual([FORM_A]);
+      expect(await idsOf(c, 'SELECT id FROM lead_form_submissions', [])).toEqual([SUBMISSION_A]);
+    });
+  });
+
+  it('a form written into another organization is rejected by WITH CHECK', async () => {
+    const err = await withTenant(ORG_A, U_A, async (c) =>
+      c
+        .query(
+          `INSERT INTO lead_forms (organization_id, name, token, stage_id, created_by)
+           VALUES ($1, 'Cross org', $2, $3, $4)`,
+          [ORG_B, `lf_${'c'.repeat(32)}`, STAGE_A_NEW, U_A],
+        )
+        .then(() => null)
+        .catch((e: unknown) => e),
+    );
+    expect(err).toMatchObject({ code: '42501' });
+  });
+
+  it('resolves a public token without any tenant context, and only for a live form', async () => {
+    const live = await withTenant(null, null, async (c) =>
+      c.query('SELECT * FROM public_lead_form_lookup($1)', [FORM_A_TOKEN]),
+    );
+    expect(live.rows[0]).toMatchObject({
+      form_id: FORM_A,
+      organization_id: ORG_A,
+      organization_name: 'Org A',
+      actor_user_id: U_A,
+    });
+
+    await admin.query('UPDATE lead_forms SET is_active = false WHERE id = $1', [FORM_A]);
+    try {
+      const paused = await withTenant(null, null, async (c) =>
+        c.query('SELECT * FROM public_lead_form_lookup($1)', [FORM_A_TOKEN]),
+      );
+      expect(paused.rowCount).toBe(0);
+    } finally {
+      await admin.query('UPDATE lead_forms SET is_active = true WHERE id = $1', [FORM_A]);
+    }
+  });
+
+  it('grants the lookup only to the tenant role, not to PUBLIC or the identity role', async () => {
+    const err = await identity
+      .query('SELECT * FROM public_lead_form_lookup($1)', [FORM_A_TOKEN])
+      .then(() => null)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: '42501' });
+
+    const grantees = await functionGrantees('public_lead_form_lookup');
     expect(grantees).toContain('vaani_app');
     expect(grantees).not.toContain('PUBLIC');
   });

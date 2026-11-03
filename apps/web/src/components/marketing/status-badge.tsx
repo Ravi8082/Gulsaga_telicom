@@ -5,6 +5,7 @@ import { INTEGRATION_STATUS_LABELS, type IntegrationStatus } from '@vaani/shared
 import { cn } from '@/lib/utils';
 
 const TONE: Record<IntegrationStatus, string> = {
+  shipped: 'border-accent/30 bg-accent/10 text-accent-strong',
   phase_2: 'border-accent/30 bg-accent/10 text-accent-strong',
   phase_6: 'border-line bg-paper text-muted',
   unverified: 'border-warm/40 bg-warm-soft/50 text-ink/70',

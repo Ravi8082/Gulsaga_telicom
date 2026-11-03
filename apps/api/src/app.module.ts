@@ -26,6 +26,7 @@ import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { HealthModule } from './health/health.module';
 import { ImportsModule } from './imports/imports.module';
 import { InsightsModule } from './insights/insights.module';
+import { LeadFormsModule } from './lead-forms/lead-forms.module';
 import { LeadsModule } from './leads/leads.module';
 import { OrgModule } from './orgs/org.module';
 import { PipelinesModule } from './pipelines/pipelines.module';
@@ -53,6 +54,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     OrgModule,
     PipelinesModule,
     LeadsModule,
+    LeadFormsModule,
     CallsModule,
     FollowUpsModule,
     CampaignsModule,

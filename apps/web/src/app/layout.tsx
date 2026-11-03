@@ -7,6 +7,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
+import { HideOnEmbed } from '@/components/hide-on-embed';
 import { getLocale } from '@/lib/locale';
 import { SITE_NAME, SITE_TAGLINE, siteUrl } from '@/lib/site';
 
@@ -73,11 +74,15 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           Skip to content
         </a>
         <div className="flex min-h-screen flex-col">
-          <SiteHeader locale={locale} />
+          <HideOnEmbed>
+            <SiteHeader locale={locale} />
+          </HideOnEmbed>
           <main id="main" className="flex-1">
             {children}
           </main>
-          <SiteFooter />
+          <HideOnEmbed>
+            <SiteFooter />
+          </HideOnEmbed>
         </div>
       </body>
     </html>

@@ -294,7 +294,7 @@ export function onboardingPercent(progress: OnboardingProgress | null | undefine
   return Math.round((done / ONBOARDING_STEPS.length) * 100);
 }
 
-export const INTEGRATION_STATUSES = ['phase_2', 'phase_6', 'unverified'] as const;
+export const INTEGRATION_STATUSES = ['shipped', 'phase_2', 'phase_6', 'unverified'] as const;
 export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
 export interface IntegrationEntry {
@@ -310,9 +310,9 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     key: 'website_forms',
     name: 'Website lead forms',
     category: 'Lead capture',
-    status: 'phase_6',
+    status: 'shipped',
     detail:
-      'No embeddable snippet or inbound lead endpoint exists yet. Signed outbound webhooks and CSV import work today.',
+      'Create a form in Lead forms, embed it on your site, and submissions become leads with phone de-duplication, a honeypot and rate limits.',
   },
   {
     key: 'csv_import',
@@ -380,6 +380,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
 ];
 
 export const INTEGRATION_STATUS_LABELS: Record<IntegrationStatus, string> = {
+  shipped: 'Live now',
   phase_2: 'Phase 2',
   phase_6: 'Phase 6',
   unverified: 'Awaiting access',
@@ -567,7 +568,7 @@ export const MAX_ERASURE_REASON_LENGTH = 1000;
 export const ERASURE_REQUEST_LIST_LIMIT = 200;
 
 /** Bumped when the export bundle's shape changes so consumers can branch safely. */
-export const DATA_EXPORT_VERSION = 1;
+export const DATA_EXPORT_VERSION = 2;
 /** Per-table ceiling; the bundle names any table that was cut in `meta.truncated`. */
 export const DATA_EXPORT_ROW_LIMIT = 20000;
 
@@ -592,3 +593,12 @@ export const WEBHOOK_OUTBOX_STATUS_LABELS: Record<WebhookOutboxStatus, string> =
 /** The receiver's own failure text, kept short so a page of it stays readable. */
 export const MAX_WEBHOOK_ERROR_LENGTH = 300;
 export const WEBHOOK_OUTBOX_LIST_LIMIT = 100;
+
+// ------------------------------------------------------------------- Phase 6A
+/** Published in the embed snippet: an identifier, not a secret. 24 random bytes. */
+export const LEAD_FORM_TOKEN_PREFIX = 'lf_';
+export const MAX_LEAD_FORM_NAME_LENGTH = 80;
+export const MAX_LEAD_FORM_HEADLINE_LENGTH = 120;
+export const MAX_LEAD_FORM_DESCRIPTION_LENGTH = 500;
+export const MAX_LEAD_FORM_SUCCESS_MESSAGE_LENGTH = 300;
+export const LEAD_FORM_SUBMISSIONS_LIMIT = 20;

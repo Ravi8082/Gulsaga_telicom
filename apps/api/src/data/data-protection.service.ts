@@ -48,6 +48,7 @@ interface ErasureCountRow {
   follow_ups: number;
   tasks: number;
   campaign_links: number;
+  form_submissions: number;
 }
 
 interface PendingRequestRow {
@@ -93,6 +94,7 @@ function mapCounts(row: ErasureCountRow): ErasureRemovalCounts {
     followUps: row.follow_ups,
     tasks: row.tasks,
     campaignLinks: row.campaign_links,
+    formSubmissions: row.form_submissions,
   };
 }
 
@@ -278,6 +280,17 @@ export class DataProtectionService {
                 decision_note, decided_at, completed_at, created_at
          FROM data_erasure_requests WHERE organization_id = $1 ORDER BY created_at DESC`,
       );
+      const leadForms = await collect(
+        'leadForms',
+        `SELECT id, name, stage_id, owner_user_id, is_active, submission_count,
+                created_by, created_at, updated_at
+         FROM lead_forms WHERE organization_id = $1 ORDER BY created_at`,
+      );
+      const leadFormSubmissions = await collect(
+        'leadFormSubmissions',
+        `SELECT id, form_id, lead_id, outcome, detail, name, phone_e164, created_at
+         FROM lead_form_submissions WHERE organization_id = $1 ORDER BY created_at`,
+      );
 
       const orgRow = organization.rows[0] ?? null;
       const slug =
@@ -314,6 +327,8 @@ export class DataProtectionService {
         webhooks,
         webhookDeliveries,
         erasureRequests,
+        leadForms,
+        leadFormSubmissions,
       };
 
       const rowCount = [
@@ -338,6 +353,8 @@ export class DataProtectionService {
         webhooks,
         webhookDeliveries,
         erasureRequests,
+        leadForms,
+        leadFormSubmissions,
       ].reduce((total, rows) => total + rows.length, 0);
 
       await this.audit.record(client, orgId, {
@@ -441,7 +458,8 @@ export class DataProtectionService {
    * Deletes the lead and everything hanging off it. Recording files are removed
    * from the storage driver after the transaction commits, because a file delete
    * cannot be rolled back. FK cascades clear activities, calls, transcripts,
-   * insights, QA reviews, follow-ups, tasks and campaign links.
+   * insights, QA reviews, follow-ups, tasks and campaign links. Form submissions
+   * are scrubbed of the person rather than deleted, matching the delivery log.
    */
   async approveErasure(
     auth: AuthContext,
@@ -468,7 +486,9 @@ export class DataProtectionService {
            (SELECT count(*) FROM tasks
              WHERE organization_id = $1 AND lead_id = $2)::int AS tasks,
            (SELECT count(*) FROM campaign_leads
-             WHERE organization_id = $1 AND lead_id = $2)::int AS campaign_links`,
+             WHERE organization_id = $1 AND lead_id = $2)::int AS campaign_links,
+           (SELECT count(*) FROM lead_form_submissions
+             WHERE organization_id = $1 AND lead_id = $2)::int AS form_submissions`,
         [orgId, leadId],
       );
       const counts = counted.rows[0];
@@ -480,6 +500,14 @@ export class DataProtectionService {
          FROM call_recordings r
          JOIN calls c ON c.organization_id = r.organization_id AND c.id = r.call_id
          WHERE c.organization_id = $1 AND c.lead_id = $2`,
+        [orgId, leadId],
+      );
+
+      // Form submissions keep the row and lose the person: the lead delete below
+      // would otherwise leave a copy of the name and phone behind its back.
+      await client.query(
+        `UPDATE lead_form_submissions SET name = NULL, phone_e164 = NULL
+         WHERE organization_id = $1 AND lead_id = $2`,
         [orgId, leadId],
       );
 

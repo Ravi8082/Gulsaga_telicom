@@ -18,6 +18,10 @@ import {
   LEAD_STATUSES,
   MANUAL_CALL_SOURCES,
   MAX_API_KEY_NAME_LENGTH,
+  MAX_LEAD_FORM_DESCRIPTION_LENGTH,
+  MAX_LEAD_FORM_HEADLINE_LENGTH,
+  MAX_LEAD_FORM_NAME_LENGTH,
+  MAX_LEAD_FORM_SUCCESS_MESSAGE_LENGTH,
   MAX_CALL_DISPOSITION_LENGTH,
   MAX_CALL_NOTE_LENGTH,
   MAX_ERASURE_REASON_LENGTH,
@@ -747,3 +751,75 @@ export const rejectErasureRequestSchema = z.object({
 
 export type CreateErasureRequestInput = z.infer<typeof createErasureRequestSchema>;
 export type RejectErasureRequestInput = z.infer<typeof rejectErasureRequestSchema>;
+
+// ------------------------------------------------------------------- Phase 6A
+const leadFormConfig = {
+  headline: blankToUndefined(MAX_LEAD_FORM_HEADLINE_LENGTH),
+  description: blankToUndefined(MAX_LEAD_FORM_DESCRIPTION_LENGTH),
+  successMessage: z
+    .string()
+    .trim()
+    .min(1, 'Write the message a visitor sees after submitting')
+    .max(MAX_LEAD_FORM_SUCCESS_MESSAGE_LENGTH),
+  askCompany: z.boolean(),
+  askCity: z.boolean(),
+  askEmail: z.boolean(),
+  askMessage: z.boolean(),
+  isActive: z.boolean(),
+  stageId: z.string().uuid().optional(),
+  /** `null` sends every lead in unassigned; otherwise a teammate owns the form. */
+  ownerUserId: z.string().uuid().nullable().optional(),
+};
+
+export const createLeadFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Name the form')
+    .max(MAX_LEAD_FORM_NAME_LENGTH, `Use ${MAX_LEAD_FORM_NAME_LENGTH} characters or fewer`),
+  ...leadFormConfig,
+  successMessage: leadFormConfig.successMessage.default(
+    'Thank you. Our team will call you shortly.',
+  ),
+  askCompany: leadFormConfig.askCompany.default(true),
+  askCity: leadFormConfig.askCity.default(true),
+  askEmail: leadFormConfig.askEmail.default(true),
+  askMessage: leadFormConfig.askMessage.default(true),
+  isActive: leadFormConfig.isActive.default(true),
+});
+
+export const updateLeadFormSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Name the form')
+      .max(MAX_LEAD_FORM_NAME_LENGTH, `Use ${MAX_LEAD_FORM_NAME_LENGTH} characters or fewer`),
+    ...leadFormConfig,
+    // A blank headline is a request to remove it, not to keep the old one.
+    headline: blankToNull(MAX_LEAD_FORM_HEADLINE_LENGTH),
+    description: blankToNull(MAX_LEAD_FORM_DESCRIPTION_LENGTH),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'Nothing to update');
+
+export type CreateLeadFormInput = z.infer<typeof createLeadFormSchema>;
+export type UpdateLeadFormInput = z.infer<typeof updateLeadFormSchema>;
+
+/**
+ * What a visitor's browser may send. The form decides which optional fields are
+ * asked for; anything it did not ask for is ignored rather than rejected, so an
+ * old cached snippet keeps working after an administrator hides a field.
+ */
+export const publicLeadFormSubmissionSchema = z.object({
+  name: leadNameSchema,
+  phone: leadPhoneSchema,
+  email: optionalEmail,
+  company: blankToUndefined(120),
+  city: blankToUndefined(80),
+  message: blankToUndefined(2000),
+  /** Hidden from people; a bot fills it in and the submission is dropped. */
+  website: z.string().max(200).optional(),
+});
+
+export type PublicLeadFormSubmissionInput = z.infer<typeof publicLeadFormSubmissionSchema>;

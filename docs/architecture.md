@@ -177,7 +177,34 @@ sending an unsigned request, so a half-migrated deployment fails loudly instead 
 `device_push_tokens.token` is deliberately **not** encrypted in this phase: the column carries
 `UNIQUE (organization_id, token)` and the register path upserts on that pair, so a randomized cipher would
 need a deterministic blind index (the `api_keys.key_hash` pattern) before it could be sealed. Recorded as a
-gap in [security.md](security.md#13-known-risks-still-open).
+gap in [security.md](security.md#14-known-risks-still-open).
+
+### Hosted lead forms (Phase 6A)
+
+A public lead form is a token-addressed page on the web app (`/f/<token>`) plus two unauthenticated API
+routes. The token is 24 random bytes encoded as base64url with an `lf_` prefix and a `UNIQUE` constraint;
+it is not derived from the form's UUID, so a deleted form's id cannot be turned into a working link.
+
+Rendering and receiving a submission both begin with `public_lead_form_lookup(token)`, a `SECURITY DEFINER`
+function that is the only reader that can cross tenants without a session. It joins an active organization,
+an active form, its open stage and an active member — the owner when set, the creator otherwise — and
+returns exactly the fields a visitor may see plus the ids the submission needs. When the form is paused or
+both people have left, the function returns no row and the API answers `404` with no partial data.
+
+The submission path then runs inside `withTenant(organizationId, actorUserId, …)` as that member. The API
+builds an `AuthContext` with `LEADS_VIEW_ALL` and `LEADS_ASSIGN` so the ordinary `LeadsService.create()`
+path — duplicate-phone rejection, activity, audit, webhook fan-out — is reused unchanged. The visitor never
+supplies an organization, stage, owner or permission. Fields the form did not ask for are dropped
+server-side, so a crafted request cannot smuggle an email or company name the business chose not to collect.
+
+An accepted submission increments `lead_forms.submission_count` and writes a `lead_form_submissions` row;
+a duplicate phone number is recorded there as `duplicate` with no `lead_id`, while the visitor still gets the
+success message. The counting write is best-effort: the lead already exists, so a log failure is warned about
+and never turns a successful submission into an error the visitor would retry.
+
+The hosted page renders without the marketing header and footer ([hide-on-embed.tsx](../apps/web/src/components/hide-on-embed.tsx))
+so it can sit inside an `<iframe>`; CORS for `/api/v1/public/lead-forms/` reflects any origin without
+credentials, while every other path keeps the exact `WEB_ORIGIN` with credentials.
 
 ### Database roles
 
@@ -205,6 +232,7 @@ definition:
 | `auth_resolve_api_key`              | 0021      | turns a bearer key into its organization and scopes; no tenant context exists yet                                                                            |
 | `auth_touch_api_key`                | 0021      | stamps `last_used_at` on the key row, at most once a minute                                                                                                  |
 | `webhook_outbox_claim`              | 0023      | leases pending events across every workspace in one drain; 0024 re-creates it to hand `lead_id` back so the attempt log can be tied to a person and redacted |
+| `public_lead_form_lookup`           | 0026      | turns a public form token into its tenant and acting member before any session exists                                                                        |
 
 The first of these deserves the most care:
 `auth_list_user_organizations`
@@ -409,6 +437,21 @@ the matrix now has a surface: `leads.*`, `leads.export`, `follow_ups.send`, `cam
   `UPDATE` on this table exists only for that redaction, confined to the row's own organization by the
   `deliveries_update` policy; `DELETE` is still refused.
 
+### 6.3 Phase 6A tables
+
+- `lead_forms` (0026) — the token-addressed definition: name, token, target stage, optional owner, optional
+  headline and description, the success message, four "ask this?" booleans, `is_active`, and a denormalized
+  `submission_count` / `last_submitted_at` for the list screen. `owner_user_id` is nullable because the
+  creator is the fallback; `stage_id` is a composite FK on `(organization_id, id)` and the API refuses a
+  closed stage. Deleting a form cascades its submissions.
+- `lead_form_submissions` (0026) — an append-ish log of what arrived: outcome (`created` / `duplicate`), a
+  short human detail, the submitted name and E.164 phone, and `lead_id` with `ON DELETE SET NULL` so the
+  duplicate history survives the lead. Both tables are `ENABLE` + `FORCE` RLS with the standard tenant
+  policies. An approved erasure blanks `name` and `phone_e164` before the lead is deleted; deleting the form
+  removes the rows.
+- `public_lead_form_lookup(token)` (0026) — the `SECURITY DEFINER` reader described in §3. It is `REVOKE`d
+  from PUBLIC and granted only to `vaani_app`; `vaani_auth` cannot call it.
+
 ## 7. Tooling and environment
 
 - `npm run db:up` starts an **embedded PostgreSQL 17.10** on `DEV_DB_PORT` (default 55432) so a machine
@@ -473,6 +516,7 @@ Recordings moved out of that list in Phase 4A: `STORAGE_DRIVER=s3` puts them in 
 (AWS S3 or Cloudflare R2), playback can be a short signed URL, and `npm run recordings:retention` purges
 files past each organization's `data_retention_policies.recording_days`. `local` remains the default driver.
 Tasks, API keys, tenant-wide export, the erasure workflow and durable webhook delivery moved out in Phase 5.
+Hosted lead forms and their public ingest endpoint moved out in Phase 6A.
 
 `REDIS_URL` is opt-in and switches on the schedulers that stay inert while it is empty: the throttle counters
 move from this process to Redis ([redis.ts](../apps/api/src/common/redis.ts), so replicas share one budget),
