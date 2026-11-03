@@ -244,6 +244,7 @@ licence gate, Android, dependency advisories, image build):
 | `d9b7a5d` | 41587058333 | 6A hosted lead forms + CORS split    |
 | `b3b0c47` | 41590275484 | 6B versioned incentive estimates     |
 | `7c0136f` | 41592401850 | 6C rotation, queue, drain CLI, tasks |
+| `90e01b6` | 41593507031 | this report                          |
 
 The load-bearing line is the 62-case `rls.spec.ts` on PostgreSQL 16, because it now includes the lead-form
 and incentive tenant blocks, the definer lookup function's grants and the sealed-secret constraint on the
