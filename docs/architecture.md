@@ -3,12 +3,15 @@
 Phase 1 (foundation), the Phase 2 vertical slice (leads, pipeline, CSV import, outbound webhooks), the
 Phase 3 calling core (calls, consented recordings, My Day, Team and Operations, the Android app), Phase 4
 (pluggable recording storage with retention, Redis throttling, the BullMQ sweep, CSP and cookie enforcement,
-follow-up messages, dialler campaigns, call intelligence behind a provider seam) and Phase 5 (tasks and
+follow-up messages, dialler campaigns, call intelligence behind a provider seam), Phase 5 (tasks and
 reminders, tenant API keys, organization data export with the right-to-erasure queue, durable webhook
-delivery). Everything described here exists in this repository and is covered by the tests named in
+delivery) and Phase 6 (hosted lead forms with a public inbound endpoint, versioned incentive estimates,
+webhook secret rotation with the delivery queue in Settings, signing secrets encrypted at rest, and the
+Android Tasks tab). Everything described here exists in this repository and is covered by the tests named in
 [docs/phase-1-report.md](phase-1-report.md), [docs/phase-2-report.md](phase-2-report.md),
-[docs/phase-3-report.md](phase-3-report.md), [docs/phase-4-report.md](phase-4-report.md) and
-[docs/phase-5-report.md](phase-5-report.md). Features that are deliberately absent are listed at the end so
+[docs/phase-3-report.md](phase-3-report.md), [docs/phase-4-report.md](phase-4-report.md),
+[docs/phase-5-report.md](phase-5-report.md) and
+[docs/phase-6-report.md](phase-6-report.md). Features that are deliberately absent are listed at the end so
 nobody mistakes a folder for a capability.
 
 ## 1. Repository layout
