@@ -6,6 +6,7 @@ package com.vaani.crm.ui
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.People
@@ -37,6 +38,7 @@ import com.vaani.crm.data.SessionState
 import com.vaani.crm.ui.theme.VaaniTheme
 
 private const val ROUTE_MY_DAY = "myday"
+private const val ROUTE_TASKS = "tasks"
 private const val ROUTE_LEADS = "leads"
 private const val ROUTE_TEAM = "team"
 private const val ROUTE_OPERATIONS = "operations"
@@ -81,6 +83,7 @@ private fun SignedInShell(container: AppContainer) {
 
     val tabs = buildList {
         add(Tab(ROUTE_MY_DAY, "My Day", Icons.Outlined.Today))
+        add(Tab(ROUTE_TASKS, "Tasks", Icons.Outlined.Checklist))
         if (canLeadList) add(Tab(ROUTE_LEADS, "Leads", Icons.Outlined.People))
         if (canTeam) add(Tab(ROUTE_TEAM, "Team", Icons.Outlined.Groups))
         if (canOperations) add(Tab(ROUTE_OPERATIONS, "Ops", Icons.Outlined.Insights))
@@ -116,6 +119,9 @@ private fun SignedInShell(container: AppContainer) {
         ) {
             composable(ROUTE_MY_DAY) {
                 MyDayScreen(container, onOpenLead = { navController.navigate("lead/$it") })
+            }
+            composable(ROUTE_TASKS) {
+                TasksScreen(container, onOpenLead = { navController.navigate("lead/$it") })
             }
             if (canLeadList) {
                 composable(ROUTE_LEADS) {

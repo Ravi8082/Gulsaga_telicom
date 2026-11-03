@@ -155,6 +155,8 @@ marked, which keeps the due index small.
 `data_erasure_requests.lead_id`): approved erasure must be able to delete queued events for that lead, and
 `cancelForLead()` does exactly that before an event can leave the building. The API surface for the queue is
 `GET /webhooks/outbox` and the replay route, both session-only — a tenant API key cannot read or replay it.
+The Settings screen renders the same two calls, and `npm run webhooks:drain` runs the loop by hand from a
+host cron when `WEBHOOK_AUTO_DRAIN=false`.
 
 ### Integration credentials at rest
 
@@ -173,6 +175,12 @@ shape, and the one-time conversion is `npm run credentials:encrypt -- --apply` �
 reads every plaintext row through `ADMIN_DATABASE_URL`, seals it in place and then validates the constraint.
 The drain already treats an unopenable secret as a failed attempt (`credential_unreadable`) rather than
 sending an unsigned request, so a half-migrated deployment fails loudly instead of leaking.
+
+A secret can be rotated in place since Phase 6C: `POST /webhooks/:id/rotate-secret` generates a new 24-byte
+value, seals it before the transaction opens, replaces the column and writes
+`integrations.webhook_secret_rotated` to the audit log; the plaintext is returned once. Rotation is
+immediate for every future claim, so events already queued are signed with the new secret — rotate when the
+receiver is ready to switch.
 
 `device_push_tokens.token` is deliberately **not** encrypted in this phase: the column carries
 `UNIQUE (organization_id, token)` and the register path upserts on that pair, so a randomized cipher would
@@ -331,7 +339,10 @@ row `FOR UPDATE` inside one tenant transaction, inserting leads with
   without the marketing chrome. `/app/incentives` (permission `incentives.view`) shows a period estimate by
   person with rule-line breakdowns, plus the rule list; owners and admins (`incentives.manage`) create rules,
   add versions and pause/resume them. Agents see only their own row, team leads their team, and the page says
-  plainly that no payout is produced.
+  plainly that no payout is produced. `/app/settings` adds **Outbound webhooks** and **Delivery queue** panels
+  (permission `integrations.manage`): create an endpoint (the HMAC secret is shown once), rotate that secret
+  in place, delete the endpoint, and see every queued attempt with its status, last error and next try, with
+  a resend/retry button for failed rows.
 - **There is no `middleware.ts`.** `/app/*` is guarded client-side by
   [session.ts](../apps/web/src/lib/session.ts), which reads `/auth/me` and redirects on 401. The API
   guards are the real boundary; the web guard exists to avoid a flash of an empty dashboard.
@@ -378,6 +389,11 @@ host plus `localhost`/`127.0.0.1` in the debug manifest.
   the server's disjoint counters (Recorded, Discarded, Duplicates, Skipped, failed) and the last sync time.
 - **Work.** `CallLogSyncWorker` runs periodically (6 h) and one-time with a network constraint. My Day also
   flushes pending wrap-ups after a successful load and on "Sync now".
+- **Tasks.** A Tasks tab lists the agent's open tasks (assigned to them or created by them), grouped into
+  overdue / today / upcoming in the workspace time zone; each row can mark the task done or open its lead.
+  The add form creates a self-assigned task due today at 6 pm or tomorrow at 10 am. Bucketing lives in
+  [TaskBuckets.kt](../apps/android/app/src/main/java/com/vaani/crm/data/TaskBuckets.kt) with unit tests;
+  there is no offline task queue — completing a task needs the network, and a failure is shown and retryable.
 - **Push.** `PushRegistrar` registers an FCM token when Firebase is configured; without
   `google-services.json` the app reports that push is not configured. Local follow-up reminders use
   `NotificationManager`.
@@ -540,13 +556,12 @@ Stated so nobody mistakes a folder for a capability.
 - **No push delivery configuration.** The API stores and rotates FCM tokens and unregisters them on
   sign-out, but no Firebase project exists in this tree, so the Android app reports "push delivery is not
   configured" and relies on local reminders plus manual sync.
-- **No web UI for the webhook surface.** Endpoints are managed through the API, and the queue is read through
-  `GET /webhooks/outbox` / `POST /webhooks/outbox/:id/replay`; there is no screen for either, and no listing
-  of `webhook_deliveries` history in the browser. Signing secrets are encrypted at rest (Phase 6D) but still
-  cannot be rotated — delete and re-create the endpoint — and repeated failures are counted but never disable
-  an endpoint by themselves.
-- **Tasks are web + API only.** The Android app did not change in Phase 5, so an agent's task list is not yet
-  in My Day on the handset.
+- **The webhook attempt history is SQL-only.** Settings → Outbound webhooks manages endpoints, rotates
+  secrets, shows the delivery queue and replays failed events (Phase 6C), but the per-attempt
+  `webhook_deliveries` log has no screen and is read through `db:query`. Repeated failures are counted but
+  never disable an endpoint by themselves.
+- **Task reminders are local.** The Android Tasks tab can list, add and complete work, but a reminder is a
+  device notification; server-push reminders wait for a Firebase project.
 - **Erasure covers the workspace's own lead data, not the paper trail around it.** `audit_logs` rows and
   `webhook_deliveries` payloads that mention the lead stay, because the record of a decision is required to
   prove the decision happened; the export bundle and the erasure counters say what was removed.
@@ -572,4 +587,6 @@ drain ([webhook.queue.ts](../apps/api/src/queue/webhook.queue.ts), fixed id `web
 upserted under a fixed id, so restarts and extra replicas cannot stack timers. Without Redis each runs on an
 in-process timer instead, which is safe for the drain precisely because the events live in Postgres, not in
 the queue. `npm run recordings:retention` remains the manual sweep path and the only one that works without
-Redis; there is no manual webhook-drain command yet, and CSV imports stay inside the request.
+Redis; `npm run webhooks:drain` runs the outbox drain by hand (it loops in batches of `WEBHOOK_BATCH`, up to
+50 rounds, and prints one JSON line with claimed/delivered/retrying/dead totals), and CSV imports stay inside
+the request.

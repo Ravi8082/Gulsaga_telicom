@@ -26,6 +26,7 @@ import {
 import { PageHeader, Panel } from '@/components/app/panel';
 import { ApiKeysPanel } from '@/components/app/api-keys-panel';
 import { DataProtectionPanel } from '@/components/app/data-protection-panel';
+import { WebhookOutboxPanel, WebhooksPanel } from '@/components/app/webhooks-panel';
 import { StateError, StateLoading } from '@/components/app/state';
 import { ApiError } from '@/lib/api';
 import {
@@ -78,6 +79,9 @@ export default function SettingsPage() {
   const org = useOrganization(Boolean(session.data?.activeOrganization));
   const canManageOrg = (session.data?.permissions ?? []).includes(PERMISSIONS.ORG_MANAGE);
   const canManageApiKeys = (session.data?.permissions ?? []).includes(PERMISSIONS.API_KEYS_MANAGE);
+  const canManageIntegrations = (session.data?.permissions ?? []).includes(
+    PERMISSIONS.INTEGRATIONS_MANAGE,
+  );
   const permissions = session.data?.permissions ?? [];
   const canExport = permissions.includes(PERMISSIONS.DATA_EXPORT);
   const canDecideErasure = permissions.includes(PERMISSIONS.DATA_DELETE);
@@ -86,7 +90,7 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Your profile, your password, your workspace defaults, API keys, data protection and how long customer data is kept."
+        description="Your profile, your password, your workspace defaults, API keys, webhooks, data protection and how long customer data is kept."
       />
 
       <ProfilePanel />
@@ -107,6 +111,13 @@ export default function SettingsPage() {
       <RetentionPanel canManage={canManageOrg} />
 
       {canManageApiKeys ? <ApiKeysPanel /> : null}
+
+      {canManageIntegrations ? (
+        <>
+          <WebhooksPanel />
+          <WebhookOutboxPanel />
+        </>
+      ) : null}
 
       {canExport ? <DataProtectionPanel canDecide={canDecideErasure} /> : null}
 

@@ -10,7 +10,7 @@ import type {
   Paginated,
   WebhookEndpointRow,
 } from '@vaani/shared';
-import { prepareDatabase } from './helpers/db';
+import { adminQuery, prepareDatabase } from './helpers/db';
 import {
   createApi,
   createWorkspace,
@@ -176,6 +176,48 @@ describe('CSV import and outbound webhook endpoints', () => {
     expect(deleted.status).toBe(204);
     const after = await workspace.agent.get('/api/v1/webhooks');
     expect(after.body).toEqual([]);
+  });
+
+  it('rotates the signing secret and shows it exactly once', async () => {
+    const created = await mutate(workspace.agent, '/api/v1/webhooks').send({
+      url: 'https://example.invalid/rotate',
+      eventTypes: ['lead.created'],
+    });
+    expect(created.status).toBe(201);
+    const endpoint = created.body as WebhookEndpointRow & { secret: string };
+
+    const rotated = await mutate(
+      workspace.agent,
+      `/api/v1/webhooks/${endpoint.id}/rotate-secret`,
+    ).send({});
+    expect(rotated.status).toBe(200);
+    const fresh = rotated.body as WebhookEndpointRow & { secret: string };
+    expect(fresh.id).toBe(endpoint.id);
+    expect(fresh.secret).not.toBe(endpoint.secret);
+    expect(fresh.secret.length).toBeGreaterThanOrEqual(24);
+    expect(fresh).not.toHaveProperty('secretCiphertext');
+
+    // The database holds ciphertext, never the value the caller was shown.
+    const stored = await adminQuery<{ secret: string }>(
+      'SELECT secret FROM webhook_endpoints WHERE id = $1',
+      [endpoint.id],
+    );
+    expect(stored[0]?.secret).toMatch(/^v1\./);
+    expect(stored[0]?.secret).not.toContain(fresh.secret);
+
+    const audit = await adminQuery<{ action: string }>(
+      `SELECT action FROM audit_logs
+       WHERE organization_id = $1 AND entity_id = $2
+         AND action = 'integrations.webhook_secret_rotated'`,
+      [workspace.org.id, endpoint.id],
+    );
+    expect(audit).toHaveLength(1);
+
+    const list = await workspace.agent.get('/api/v1/webhooks');
+    expect((list.body as WebhookEndpointRow[])[0]).not.toHaveProperty('secret');
+
+    const deleted = await remove(workspace.agent, `/api/v1/webhooks/${endpoint.id}`);
+    expect(deleted.status).toBe(204);
   });
 
   it('rejects http, IP-literal and localhost webhook URLs', async () => {

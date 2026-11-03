@@ -221,6 +221,36 @@ class ApiClient(
         decode = { json.decodeFromString(OperationsDashboard.serializer(), it) },
     )
 
+    /** Open tasks by default; the API returns assignments and ones this agent created. */
+    suspend fun tasks(status: String = "open", limit: Int = 100): List<TaskRow> = request(
+        method = "GET",
+        path = "/tasks?" + encode(
+            listOf(
+                "status" to status,
+                "limit" to limit.toString(),
+            ),
+        ),
+        decode = { json.decodeFromString<List<TaskRow>>(it) },
+    )
+
+    suspend fun setTaskStatus(taskId: String, status: String): TaskRow = request(
+        method = "PATCH",
+        path = "/tasks/$taskId",
+        body = buildJsonObject { put("status", status) }.toString(),
+        decode = { json.decodeFromString(TaskRow.serializer(), it) },
+    )
+
+    suspend fun createTask(title: String, dueAt: String): TaskRow = request(
+        method = "POST",
+        path = "/tasks",
+        body = buildJsonObject {
+            put("title", title)
+            put("dueAt", dueAt)
+            put("priority", "normal")
+        }.toString(),
+        decode = { json.decodeFromString(TaskRow.serializer(), it) },
+    )
+
     private suspend fun <T> request(
         method: String,
         path: String,

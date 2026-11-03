@@ -366,10 +366,11 @@ Gaps in this slice:
 - The URL gate is lexical. DNS rebinding to a private address, and a public host that later resolves
   internally, are not stopped; outbound egress must be restricted at the network layer before webhooks are
   used with real data.
-- The signing secret now encrypts at rest but still cannot be rotated through the API; deleting and
-  recreating the endpoint is the only path (a rotation route is planned for Phase 6C).
+- A secret can be rotated through `POST /webhooks/:id/rotate-secret` (Phase 6C); the new value is returned
+  once, sealed before the write, and the change is audited. Rotation applies to already-queued events too,
+  so the receiver must switch before the next drain or those deliveries fail.
 - Repeated failures are counted but never disable an endpoint by themselves, and a `dead` row waits for an
-  operator — there is no alert and no web UI for the queue yet.
+  operator — the queue is now visible in Settings and replayable there, but there is no alert.
 - Delivery payloads include lead name and phone. That is intended for the integration receiver, but it means
   the destination system inherits the same DPDP obligations.
 
@@ -496,8 +497,9 @@ Gaps in this slice:
 - No data-subject self-service portal: a request has to be filed by a member who can see the lead.
 - Erasure is per lead. There is no bulk purge of a workspace, and no path that erases a _user's_ own account
   data beyond organization membership.
-- The webhook outbox has no web UI yet; reading the queue or replaying a dead event is an API/SQL operator
-  task today.
+- The delivery queue is visible and replayable in Settings → Delivery queue (Phase 6C) and signing secrets
+  rotate in place there. The per-attempt `webhook_deliveries` history still has no screen and is an SQL
+  operator read.
 - The claim function sees every tenant's queued payloads in one call. It is granted to `vaani_app` only and
   returns only what the drain needs, but it is a cross-tenant surface and belongs in the same review class as
   the retention functions (see §4 and architecture.md).
@@ -576,9 +578,10 @@ Gaps in this slice:
 11. Webhook delivery is durable as of Phase 5D (outbox in Postgres, retry with backoff, dead-letter and an
     operator replay) but it is still only as good as the network egress policy: the URL gate is lexical, so a
     hostname that later resolves to a private address is not caught. Restrict egress before real data flows.
-12. Webhook endpoint secrets are AES-256-GCM ciphertext in Postgres as of Phase 6D, but cannot be rotated
-    without deleting and recreating the endpoint, and losing `CREDENTIAL_ENCRYPTION_KEY` makes every one of
-    them unreadable. `device_push_tokens.token` is still plaintext: a random-IV cipher would break its
+12. Webhook endpoint secrets are AES-256-GCM ciphertext in Postgres as of Phase 6D and rotate in place as of
+    Phase 6C, but losing `CREDENTIAL_ENCRYPTION_KEY` makes every one of them unreadable. Rotation is immediate
+    for queued events too, so a receiver that has not switched yet will reject deliveries signed with the new
+    secret until it does. `device_push_tokens.token` is still plaintext: a random-IV cipher would break its
     `UNIQUE (organization_id, token)` upsert and the two DELETE-by-token paths, so encrypting it needs a
     deterministic blind index (the `api_keys.key_hash` pattern) — deliberately out of this phase.
 13. **Android is emulator-verified only.** No physical handset, SIM, dual-SIM chooser or OEM background

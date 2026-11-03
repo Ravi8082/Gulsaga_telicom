@@ -65,6 +65,16 @@ export class WebhooksController {
     return this.webhooks.create(auth, body.url, body.eventTypes, req);
   }
 
+  @Post(':id/rotate-secret')
+  @HttpCode(200)
+  rotateSecret(
+    @CurrentAuth() auth: NonNullable<AuthedRequest['auth']>,
+    @Param('id', ParseUUIDPipe) endpointId: string,
+    @Req() req: AuthedRequest,
+  ): Promise<WebhookEndpointRow & { secret: string }> {
+    return this.webhooks.rotateSecret(auth, endpointId, req);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   async remove(

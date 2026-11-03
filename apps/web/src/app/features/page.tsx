@@ -35,6 +35,16 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
         points: ['Priority order is explained on the page', 'Nothing undated, nothing unowned'],
       },
       {
+        name: 'Tasks and reminders',
+        phase: 'Phase 5',
+        live: true,
+        body: 'A task has a title, a due time, a priority and optionally a lead. It shows on My Day and on the lead, and can be completed from the web app or the Android Tasks tab.',
+        points: [
+          'Overdue, today and upcoming are counted separately',
+          'Completing a task is recorded in the audit log',
+        ],
+      },
+      {
         name: 'Leads and pipeline',
         phase: 'Phase 2',
         live: true,
@@ -144,7 +154,7 @@ const GROUPS: { title: string; note: string; modules: Module[] }[] = [
         body: 'Signed HMAC-SHA256 lead events delivered from a durable outbox with retries, and signing secrets encrypted at rest.',
         points: [
           'Failed deliveries are retried with backoff instead of vanishing',
-          'The outbox management screen and secret rotation ship in Phase 6',
+          'The delivery queue, replay and secret rotation sit in Settings',
         ],
       },
       {

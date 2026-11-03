@@ -341,3 +341,21 @@ data class RegisterPushTokenRequest(
 
 @Serializable
 data class RemovePushTokenRequest(val token: String)
+
+@Serializable
+data class TaskRow(
+    val id: String,
+    val leadId: String? = null,
+    val leadName: String? = null,
+    val title: String,
+    val notes: String? = null,
+    val dueAt: String,
+    val priority: String = "normal",
+    val status: String = "open",
+    val assignedUserId: String = "",
+    val assignedUserName: String? = null,
+    val createdByName: String? = null,
+    val completedAt: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)

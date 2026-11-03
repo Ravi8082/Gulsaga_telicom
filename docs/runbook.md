@@ -105,6 +105,7 @@ file that contains them.
 | `npm run db:query`            | list every table with its row count, describe one, or run SQL                         |
 | `npm run usage:digest`        | read-only weekly usage per organization and the pilot-gate count                      |
 | `npm run credentials:encrypt` | report (or, with `--apply`, seal) webhook secrets still stored as plaintext           |
+| `npm run webhooks:drain`      | drain the outbound webhook queue by hand (up to 50 batches), prints JSON              |
 | `npm run db:reset`            | `migrate --reset` (drops schema `public`) then re-seed                                |
 | `npm run dev`                 | API + web concurrently, shared rebuilt first                                          |
 | `npm test`                    | shared (vitest) → db (vitest, needs `db:up`) → api (jest, needs `db:up`)              |
@@ -131,8 +132,25 @@ in the API's environment, not in Postgres:
 The CLI reads through `ADMIN_DATABASE_URL` because it spans every workspace; the API never uses that
 connection. Until the sweep is done, a delivery to an unconverted endpoint fails closed with
 `credential_unreadable` in `webhook_deliveries` — it is not sent unsigned. There is no un-seal: keep
-`CREDENTIAL_ENCRYPTION_KEY` in the secret manager, or the stored secrets must be reset by deleting and
-re-creating those endpoints.
+`CREDENTIAL_ENCRYPTION_KEY` in the secret manager, or the stored secrets must be reset by replacing those
+endpoints.
+
+### Outbound webhooks (Phase 5D + 6C)
+
+- **Settings → Outbound webhooks** (owner/admin, `integrations.manage`) lists endpoints with their event
+  subscriptions, last success, last failure and failure count. Creating one shows the HMAC signing secret
+  once; the list never returns it.
+- **Rotate** replaces the secret in place after a confirmation and shows the new value once. Every delivery
+  claimed after that point — including events already queued — is signed with the new secret, so update the
+  receiver first or accept failed attempts until you do. The change is audited as
+  `integrations.webhook_secret_rotated`.
+- **Delivery queue** shows what is waiting, retrying or dead with the last error class and the next attempt
+  time, and offers **Retry now** for a retrying row or **Resend** for a dead one. It refreshes every 30
+  seconds and re-reads the same `GET /webhooks/outbox` the API exposes.
+- With `WEBHOOK_AUTO_DRAIN=false` nothing is sent until an operator runs the drain:
+  `npm run webhooks:drain` prints one JSON line (`claimed`, `delivered`, `retrying`, `dead`, `rounds`) and
+  exits; put it on a host cron every minute. It is safe alongside a running API because the claim function
+  leases rows.
 
 ### Hosted lead forms (Phase 6A)
 
@@ -218,7 +236,7 @@ than mailing it, since no verified relay is configured yet:
 Run these from `apps/android` (bash; PowerShell uses `.\gradlew.bat`):
 
 ```bash
-./gradlew :app:testDebugUnitTest      # 30 JVM tests
+./gradlew :app:testDebugUnitTest      # 34 JVM tests
 ./gradlew :app:assembleDebug          # debug APK at app/build/outputs/apk/debug/
 ./gradlew :app:checkLicenses          # licence gate over the Android classpaths
 ./gradlew :app:installDebug           # to a running emulator/device
@@ -470,19 +488,21 @@ start a new preview from the corrected file rather than retrying the commit.
 **A webhook is not arriving.** The endpoint must be a public `https://` URL; IP literals, `localhost`,
 `.local` and `.internal` are rejected at creation (`422`). Since Phase 5D an event is queued in
 `webhook_outbox` **inside** the lead transaction and sent by a later drain, so the first question is whether
-the row is queued at all, then whether a drain is running. Read the queue with `GET /api/v1/webhooks/outbox`
-(needs `integrations.manage`, session-only; it returns status, attempts, `last_error` and `nextAttemptAt` per
-row, plus counts by status) or with the SQL below. Then check, in order:
+the row is queued at all, then whether a drain is running. Open **Settings → Delivery queue** (owner/admin,
+`integrations.manage`) — it lists status, attempts, `last_error` and the next attempt time, refreshes every
+30 seconds, and has **Retry now** / **Resend** buttons. The same data is at `GET /api/v1/webhooks/outbox`
+(session-only) and in the SQL below. Then check, in order:
 
 - `status = 'pending'` and nothing moves → no drain is running. `WEBHOOK_AUTO_DRAIN=false`, or a process with
-  `REDIS_URL` set but the API not started, leaves events waiting. Run the API, or set `WEBHOOK_POLL_SECONDS`.
+  `REDIS_URL` set but the API not started, leaves events waiting. Run the API, or set `WEBHOOK_POLL_SECONDS`,
+  or drain by hand with `npm run webhooks:drain` (safe alongside a running API — the claim leases rows).
 - `status = 'retrying'` → the receiver answered non-2xx or timed out (`WEBHOOK_TIMEOUT_MS`, default 5 s).
   It retries on `nextAttemptAt` with doubling backoff, capped at one hour.
 - `status = 'delivering'` for longer than `WEBHOOK_LEASE_SECONDS` → a worker died mid-send; the next drain
   reclaims the lease on its own.
-- `status = 'dead'` → `WEBHOOK_MAX_ATTEMPTS` (default 6) is exhausted. Fix the receiver, then
-  `POST /api/v1/webhooks/outbox/:id/replay` to reset it to `pending` with `attempts = 0`. Replaying is
-  audited as `integrations.webhook_replayed`.
+- `status = 'dead'` → `WEBHOOK_MAX_ATTEMPTS` (default 6) is exhausted. Fix the receiver, then press
+  **Resend** in Settings → Delivery queue (or `POST /api/v1/webhooks/outbox/:id/replay`) to reset it to
+  `pending` with `attempts = 0`. Replaying is audited as `integrations.webhook_replayed`.
 - The endpoint is switched off (`is_active = false`) → its queued rows wait; they do not burn attempts and
   resume when it is re-activated.
 
@@ -541,9 +561,9 @@ process, so a second API replica counts separately — set it before scaling out
 
 ## 10. Inspecting Phase 2 data
 
-There is no web UI for import batches or webhook history yet. `GET /api/v1/webhooks/outbox` shows what is
-still waiting to be sent; the attempt history below is SQL-only. Use `ADMIN_DATABASE_URL` (which bypasses
-RLS — local/operator use only, never the API role) to inspect them:
+There is no web UI for import batches, and no per-attempt webhook history UI: **Settings → Delivery queue**
+shows what is still waiting, retrying or dead, but the full `webhook_deliveries` log below is SQL-only. Use
+`ADMIN_DATABASE_URL` (which bypasses RLS — local/operator use only, never the API role) to inspect them:
 
 ```sql
 -- recent imports and their counts

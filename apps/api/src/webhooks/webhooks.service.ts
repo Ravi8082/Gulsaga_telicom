@@ -137,6 +137,44 @@ export class WebhooksService {
     return { ...mapEndpoint(row), secret };
   }
 
+  /**
+   * Replaces the signing secret. Queued events that have not gone out yet will be
+   * signed with the new one, so rotate when the receiver is ready to switch.
+   */
+  async rotateSecret(
+    auth: AuthContext,
+    endpointId: string,
+    req?: Parameters<typeof auditRequestMeta>[0],
+  ): Promise<WebhookEndpointRow & { secret: string }> {
+    const orgId = requireOrg(auth);
+    const secret = randomBytes(24).toString('base64url');
+    const storedSecret = this.credentials.encryptWebhookSecret(orgId, secret);
+
+    const row = await this.db.withTenant(orgId, auth.userId, async (client) => {
+      const updated = await client.query<EndpointDbRow>(
+        `UPDATE webhook_endpoints SET secret = $3
+         WHERE organization_id = $1 AND id = $2
+         RETURNING id, url, event_types, is_active, last_success_at, last_failure_at,
+                   failure_count, created_at`,
+        [orgId, endpointId, storedSecret],
+      );
+      const rotated = updated.rows[0];
+      if (!rotated) throw new AppError(404, 'NOT_FOUND', 'Webhook not found');
+      await this.audit.record(client, orgId, {
+        action: 'integrations.webhook_secret_rotated',
+        entityType: 'webhook_endpoint',
+        entityId: endpointId,
+        summary: 'Outbound webhook signing secret rotated',
+        actorUserId: auth.userId,
+        actorEmail: auth.email,
+        ...auditRequestMeta(req),
+      });
+      return rotated;
+    });
+
+    return { ...mapEndpoint(row), secret };
+  }
+
   async remove(auth: AuthContext, endpointId: string, req?: AuthedRequestLike): Promise<void> {
     const orgId = requireOrg(auth);
     await this.db.withTenant(orgId, auth.userId, async (client) => {
